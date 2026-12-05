@@ -178,11 +178,34 @@ contenedor frio.
 
 ## 5. Cloudflare Worker
 
-- Sirve el build de `frontend` como assets.
-- `API_ORIGIN` apunta al `api` de `dev`.
-- Proxy de `/api/*` con pass-through de `text/event-stream` (no bufferizar).
-- Regla de borde: cache `Bypass` para `/api/*` con "bypass cache on cookie".
+Desplegado con Wrangler desde la raiz: [`wrangler.jsonc`](../wrangler.jsonc) y
+[`cloudflare/src/worker.ts`](../cloudflare/src/worker.ts).
+
+- Assets: el build del frontend (`frontend/dist/browser`) con
+  `not_found_handling: single-page-application`.
+- `run_worker_first` solo para `/api*`, `/health*` y `/files*`: el resto se sirve
+  como asset sin ejecutar codigo.
+- Proxy del API con pass-through del cuerpo: la respuesta se devuelve tal cual,
+  asi `text/event-stream` llega vivo.
 - No reescribe `Set-Cookie` ni cabeceras de autenticacion.
+- `API_ORIGIN` es una var del Worker (hoy el `api` de produccion; cuando exista
+  `dev` se despliega con `wrangler deploy --env dev`).
+- URL actual: <https://stocky.elingerojo.workers.dev>
+
+```cmd
+npm run cf:typecheck   rem valida el Worker contra los tipos
+npm run cf:dev         rem wrangler dev en local
+npm run cf:deploy      rem build del frontend + wrangler deploy
+```
+
+Verificado contra el despliegue: `/` 200 `text/html`, un asset con hash 200
+`text/javascript`, `/admin` 200 `text/html` (fallback de SPA) y `/health`
+devuelve el cuerpo del API de Railway.
+
+Pendiente: la regla de borde cache `Bypass` para `/api/*` con "bypass cache on
+cookie" es configuracion de zona (Cache Rules). En `*.workers.dev` no hay zona,
+asi que se aplica cuando exista dominio propio. Mientras tanto el Worker no
+cachea nada y el API responde `Cache-Control: no-store`.
 
 ## 6. GitHub y despliegue
 

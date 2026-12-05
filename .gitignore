@@ -18,6 +18,9 @@ __pycache__/
 *.pyc
 .pytest_cache/
 
+# cloudflare (wrangler)
+.wrangler/
+
 # playwright / test artifacts
 playwright-report/
 test-results/

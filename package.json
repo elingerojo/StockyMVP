@@ -30,13 +30,17 @@
     "vision:test": "node scripts/vision.mjs test",
     "iac:typecheck": "tsc --noEmit --strict --target ES2022 --module ESNext --moduleResolution Bundler --skipLibCheck .railway/railway.ts",
     "iac:plan": "node scripts/railway-iac.mjs plan",
-    "iac:apply": "node scripts/railway-iac.mjs apply"
+    "iac:apply": "node scripts/railway-iac.mjs apply",
+    "cf:dev": "wrangler dev",
+    "cf:typecheck": "tsc --noEmit --target ES2022 --module ESNext --moduleResolution Bundler --skipLibCheck cloudflare/src/worker.ts",
+    "cf:deploy": "npm run build --workspace @stocky/frontend && wrangler deploy"
   },
   "dependencies": {
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"
   },
   "devDependencies": {
-    "railway": "^3.20.3"
+    "railway": "^3.20.3",
+    "wrangler": "^4.171.0"
   }
 }

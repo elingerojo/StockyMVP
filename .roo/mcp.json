@@ -6,7 +6,7 @@
 			"alwaysAllow": [
 				"search_cloudflare_documentation"
 			],
-			"disabled": true
+			"disabled": false
 		},
 		"miro-remote": {
 			"command": "npx",
