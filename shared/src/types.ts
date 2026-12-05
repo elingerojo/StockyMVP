@@ -1,6 +1,7 @@
 import type {
   CandidatoNivel,
   Decision,
+  EstadoCatalogo,
   FeedbackResultado,
   FaltanteKey,
   Motivo,
@@ -70,6 +71,24 @@ export interface FeedbackInput {
   resultado: FeedbackResultado;
   nota?: string;
   sku_id?: string | null;
+}
+
+/** Respuesta de `POST /fotos`; la url solo existe con R2_MODE=fake. */
+export interface FotoUploadResponse {
+  foto_id: string;
+  url: string | null;
+}
+
+/**
+ * Resultado de un alta o de una promoción (F4). `faltantes` vacío es la única
+ * condición para promover; `estado_catalogo` refleja lo que quedó guardado.
+ */
+export interface CatalogWriteResult {
+  producto_id: string;
+  sku_id: string;
+  estado_catalogo: EstadoCatalogo;
+  producto_estado: EstadoCatalogo;
+  faltantes: FaltanteKey[];
 }
 
 export interface NivelEfectivo {

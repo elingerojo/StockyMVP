@@ -10,7 +10,10 @@ import {
   FakeInventoryRepository,
   MemoryCaptureRepository,
 } from './repos/fake';
+import { FakeCatalogRepository } from './repos/catalog-fake';
+import { PgCatalogRepository } from './repos/catalog-pg';
 import { PgCandidateRepository, PgCaptureRepository, PgInventoryRepository } from './repos/pg';
+import { createObjectStorage } from './storage';
 import { createVisionClient } from './vision/factory';
 import { ModelPairGuard } from './vision/pair';
 
@@ -25,6 +28,7 @@ export interface BuiltApp {
  */
 export function buildDeps(config: AppConfig): BuiltApp {
   const vision = createVisionClient(config);
+  const storage = createObjectStorage(config);
 
   if (config.databaseUrl) {
     const pool: Pool = createPool(config.databaseUrl);
@@ -35,6 +39,8 @@ export function buildDeps(config: AppConfig): BuiltApp {
         candidateRepo: new PgCandidateRepository(pool),
         captureRepo: new PgCaptureRepository(pool),
         inventoryRepo: new PgInventoryRepository(pool),
+        catalogRepo: new PgCatalogRepository(pool),
+        storage,
         sessionStore: new PgSessionStore(pool),
         vision,
         modelPair: new ModelPairGuard({ config, db: pool, vision }),
@@ -53,6 +59,8 @@ export function buildDeps(config: AppConfig): BuiltApp {
       candidateRepo: new FakeCandidateRepository(),
       captureRepo: new MemoryCaptureRepository(),
       inventoryRepo: new FakeInventoryRepository(),
+      catalogRepo: new FakeCatalogRepository(),
+      storage,
       sessionStore: new MemorySessionStore(),
       vision,
       modelPair: new ModelPairGuard({ config, db: null, vision }),

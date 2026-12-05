@@ -5,6 +5,7 @@ import type { Pool, PoolClient } from 'pg';
 import { loadDotEnv, redactSecrets } from '../env-load';
 import { loadConfig, type AppConfig } from '../config';
 import { createPool } from '../db';
+import { createObjectStorage, graduateKey, shelfKey } from '../storage';
 import { HttpVisionClient } from '../vision/http';
 import { ACTIVE_PAIR_SQL, pairMismatch, type ActivePairRow } from '../vision/pair';
 import { BASELINE_FILE } from './baseline';
@@ -203,6 +204,20 @@ async function checkConstraints(client: PoolClient, checks: Check[]): Promise<vo
   const fotoId = String(foto?.id ?? '');
   if (!fotoId) throw new Error('foto de prueba sin id');
 
+  // F4 / D33: la marca de estanteria y el prefijo deben coincidir por CHECK.
+  const permanenteEnTmp = await expectFailure(
+    client,
+    `INSERT INTO fotos (bucket_key, mime, permanente)
+     VALUES ($1, 'image/jpeg', true)`,
+    [`dev/tmp/verify/perm-${suffix}`],
+  );
+  addCheck(
+    checks,
+    'foto permanente en tmp',
+    permanenteEnTmp,
+    permanenteEnTmp ? 'CHECK la rechaza' : 'se acepto',
+  );
+
   const embedding = normalizedEmbeddingLiteral();
 
   const sinDueno = await expectFailure(
@@ -371,6 +386,43 @@ async function checkVision(pool: Pool, config: AppConfig, checks: Check[]): Prom
   }
 }
 
+/**
+ * F4: con `R2_MODE=live` el gate escribe, copia y borra un objeto real bajo
+ * `dev/`; nunca toca el bucket de producción. En `fake` lo declara omitido.
+ */
+async function checkStorage(config: AppConfig, checks: Check[]): Promise<void> {
+  if (config.r2Mode !== 'live') {
+    addCheck(checks, 'objetos R2 dev', true, 'fake: almacenamiento no ejercido');
+    return;
+  }
+  try {
+    const storage = createObjectStorage(config);
+    const id = randomUUID();
+    const tmpKey = shelfKey(config.r2Prefix, 'tmp', id);
+    const catalogoKey = graduateKey(config.r2Prefix, tmpKey, id);
+    const bytes = Buffer.from(`verify-full-${id}`, 'utf8');
+    await storage.put(tmpKey, bytes, 'text/plain');
+    await storage.copy(tmpKey, catalogoKey);
+    const copied = await storage.get(catalogoKey);
+    const prefijoOk = config.r2Prefix === '' || tmpKey.startsWith(config.r2Prefix);
+    addCheck(
+      checks,
+      'objetos R2 dev',
+      Boolean(copied) && prefijoOk,
+      `tmp=${tmpKey} catalogo=${catalogoKey}`,
+    );
+    await storage.delete(catalogoKey);
+    await storage.delete(tmpKey);
+  } catch (error) {
+    addCheck(
+      checks,
+      'objetos R2 dev',
+      false,
+      redactSecrets(error instanceof Error ? error.message : String(error)),
+    );
+  }
+}
+
 async function main(): Promise<void> {
   loadDotEnv();
   const config = loadConfig();
@@ -400,6 +452,7 @@ async function main(): Promise<void> {
       client.release();
     }
     await checkVision(pool, config, checks);
+    await checkStorage(config, checks);
   } finally {
     await pool.end();
   }

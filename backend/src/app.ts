@@ -7,7 +7,9 @@ import { surfaceMiddleware } from './auth/surface';
 import { authRouter } from './routes/auth';
 import { healthRouter } from './routes/health';
 import { capturasRouter } from './routes/capturas';
-import { MemoryPhotoStore, filesRouter, fotosRouter } from './routes/fotos';
+import { filesRouter, fotosRouter } from './routes/fotos';
+import { catalogosRouter } from './routes/catalogos';
+import { productosRouter } from './routes/productos';
 import { metricsRouter } from './routes/metrics';
 
 export function createApp(deps: AppDeps): Express {
@@ -21,17 +23,17 @@ export function createApp(deps: AppDeps): Express {
   // F1: la matriz de 00 §3 se declara en un solo lugar y falla cerrado.
   app.use(surfaceMiddleware(deps.config));
 
-  const photoStore = new MemoryPhotoStore();
-
   app.use(healthRouter(deps));
   app.use('/api/v1', authRouter(deps.sessionStore, deps.config));
   app.use('/api/v1', capturasRouter(deps));
-  app.use('/api/v1', fotosRouter(deps, photoStore));
+  app.use('/api/v1', fotosRouter(deps));
+  app.use('/api/v1', catalogosRouter(deps));
+  app.use('/api/v1', productosRouter(deps));
   app.use('/api/v1', metricsRouter(deps));
 
   // GET /files/:token only exists with R2_MODE=fake (F4).
   if (deps.config.r2Mode === 'fake') {
-    app.use(filesRouter(photoStore));
+    app.use(filesRouter(deps));
   } else {
     app.get('/files/:token', (req, res) => {
       res.status(404).json({ code: 'NO_ENCONTRADO', request_id: req.request_id });

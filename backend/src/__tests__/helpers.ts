@@ -8,6 +8,8 @@ import {
   FakeInventoryRepository,
   MemoryCaptureRepository,
 } from '../repos/fake';
+import { FakeCatalogRepository } from '../repos/catalog-fake';
+import { FakeObjectStorage } from '../storage/fake';
 import { MemorySessionStore } from '../auth/store-memory';
 import { ExperienceService } from '../experience';
 import { FakeVisionClient } from '../vision/fake';
@@ -39,6 +41,8 @@ export interface TestContext {
   candidate: FakeCandidateRepository;
   inventory: FakeInventoryRepository;
   captures: MemoryCaptureRepository;
+  catalog: FakeCatalogRepository;
+  storage: FakeObjectStorage;
   store: MemorySessionStore;
   experience: ExperienceService;
 }
@@ -48,6 +52,8 @@ export function buildTestApp(overrides: Record<string, string> = {}): TestContex
   const candidate = new FakeCandidateRepository();
   const inventory = new FakeInventoryRepository();
   const captures = new MemoryCaptureRepository();
+  const catalog = new FakeCatalogRepository();
+  const storage = new FakeObjectStorage();
   const store = new MemorySessionStore();
   const experience = new ExperienceService('principiante');
   const vision = new FakeVisionClient();
@@ -57,13 +63,15 @@ export function buildTestApp(overrides: Record<string, string> = {}): TestContex
     candidateRepo: candidate,
     captureRepo: captures,
     inventoryRepo: inventory,
+    catalogRepo: catalog,
+    storage,
     sessionStore: store,
     vision,
     modelPair: new ModelPairGuard({ config, db: null, vision }),
     experience,
   };
   const app = createApp(deps);
-  return { app, deps, candidate, inventory, captures, store, experience };
+  return { app, deps, candidate, inventory, captures, catalog, storage, store, experience };
 }
 
 export function cookieFrom(res: { headers: Record<string, unknown> }): string {

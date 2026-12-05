@@ -41,10 +41,20 @@ export const atributosSchema = z
 
 export const fotoIdsSchema = z.array(uuidSchema).default([]);
 
+/** Nombre libre para dar de alta una categoría o ubicación desde el alta. */
+export const nombreOperativoSchema = z.string().min(1).max(120);
+
+/**
+ * Alta de catálogo (F4). `categoria_nombre` y `ubicacion_nombres` permiten crear
+ * la categoría y las ubicaciones en el mismo envío; el alta también acepta ids
+ * existentes. La unidad no se crea: su catálogo es elevado.
+ */
 export const productoCreateSchema = z.object({
   nombre: z.string().min(1).max(200),
   descripcion: z.string().max(2000).optional(),
   categoria_id: uuidSchema.optional(),
+  categoria_nombre: nombreOperativoSchema.optional(),
+  ubicacion_nombres: z.array(nombreOperativoSchema).default([]),
   foto_ids: fotoIdsSchema,
   sku: z.object({
     codigo: z.string().min(1).max(80).optional(),
@@ -68,8 +78,49 @@ export const skuCreateSchema = z.object({
   color_hex: hexColorSchema.optional(),
   foto_ids: fotoIdsSchema,
   ubicacion_ids: z.array(uuidSchema).default([]),
+  ubicacion_nombres: z.array(nombreOperativoSchema).default([]),
 });
 export type SkuCreateInput = z.infer<typeof skuCreateSchema>;
+
+/** Catálogos operativos (F4): categorías y ubicaciones con sesión de dispositivo. */
+export const categoriaCreateSchema = z.object({
+  nombre: nombreOperativoSchema,
+  parent_id: uuidSchema.optional(),
+});
+export type CategoriaCreateInput = z.infer<typeof categoriaCreateSchema>;
+
+export const ubicacionCreateSchema = z.object({
+  codigo: z.string().min(1).max(60),
+  nombre: z.string().min(1).max(160),
+  pasillo: z.string().max(60).optional(),
+  estante: z.string().max(60).optional(),
+  zona: z.enum(['fija', 'temporal']).default('fija'),
+});
+export type UbicacionCreateInput = z.infer<typeof ubicacionCreateSchema>;
+
+/** Catálogo de unidades: configuración, su alta exige sesión elevada. */
+export const unidadCreateSchema = z.object({
+  codigo: z.string().min(1).max(40),
+  nombre: z.string().min(1).max(80),
+});
+export type UnidadCreateInput = z.infer<typeof unidadCreateSchema>;
+
+/**
+ * Edición ligera de un SKU (F4/F5). `foto_ids` solo se acepta en BORRADOR.
+ * El handler rechaza `codigo`, `producto_id` y vectores con
+ * `422 IDENTITY_IMMUTABLE`; aquí se aceptan para poder diagnosticarlos.
+ */
+export const skuPatchSchema = z
+  .object({
+    precio: z.number().nonnegative().optional(),
+    costo_referencia: z.number().nonnegative().optional(),
+    atributos: atributosSchema.optional(),
+    unidad_id: uuidSchema.optional(),
+    color_hex: hexColorSchema.optional(),
+    foto_ids: z.array(uuidSchema).optional(),
+  })
+  .passthrough();
+export type SkuPatchInput = z.infer<typeof skuPatchSchema>;
 
 export const movimientoCreateSchema = z.object({
   sku_id: uuidSchema,

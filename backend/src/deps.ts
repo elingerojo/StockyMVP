@@ -5,8 +5,10 @@ import type { ExperienceService } from './experience';
 import type {
   CandidateRepository,
   CaptureRepository,
+  CatalogRepository,
   InventoryRepository,
 } from './repos/types';
+import type { ObjectStorage } from './storage/types';
 import type { VisionClient } from './vision/types';
 import type { ModelPairGuard } from './vision/pair';
 
@@ -16,6 +18,10 @@ export interface AppDeps {
   candidateRepo: CandidateRepository;
   captureRepo: CaptureRepository;
   inventoryRepo: InventoryRepository;
+  /** F4: alta, fotos y catálogos operativos. */
+  catalogRepo: CatalogRepository;
+  /** F4: un solo cuaderno de imágenes, `tmp/` o `catalogo/`. */
+  storage: ObjectStorage;
   sessionStore: SessionStore;
   vision: VisionClient;
   /** F3: compara el par declarado por vision con la fila activa. */

@@ -1,7 +1,9 @@
 import type {
   CandidatoNivel,
+  CatalogWriteResult,
   Decision,
   EstadoCatalogo,
+  FaltanteKey,
   FeedbackResultado,
   Metricas,
   Motivo,
@@ -167,4 +169,174 @@ export interface CaptureRepository {
     parametros_version: number;
   }): Promise<DrilldownRecord>;
   listPendientes(): Promise<CaptureRecord[]>;
+}
+
+// ---------------------------------------------------------------------------
+// F4 — alta, fotos y almacenamiento
+// ---------------------------------------------------------------------------
+
+export interface FotoRecord {
+  id: string;
+  bucket_key: string;
+  miniatura_key: string | null;
+  recorte_key: string | null;
+  permanente: boolean;
+  mime: string;
+  ancho: number | null;
+  alto: number | null;
+  bytes: number | null;
+  hash_sha256: string | null;
+  creado_en: Date;
+}
+
+export interface CreateFotoInput {
+  bucket_key: string;
+  miniatura_key?: string | null;
+  recorte_key?: string | null;
+  mime: string;
+  ancho?: number | null;
+  alto?: number | null;
+  bytes?: number | null;
+  hash_sha256?: string | null;
+}
+
+export interface CategoriaRecord {
+  id: string;
+  parent_id: string | null;
+  nombre: string;
+  slug: string;
+  es_default: boolean;
+  activo: boolean;
+}
+
+export interface UnidadRecord {
+  id: string;
+  codigo: string;
+  nombre: string;
+  activo: boolean;
+}
+
+export interface UbicacionRecord {
+  id: string;
+  codigo: string;
+  nombre: string;
+  pasillo: string | null;
+  estante: string | null;
+  zona: 'fija' | 'temporal';
+  activo: boolean;
+}
+
+export interface ProductoRecord {
+  id: string;
+  nombre: string;
+  descripcion: string | null;
+  categoria_id: string | null;
+  estado_catalogo: EstadoCatalogo;
+}
+
+export interface SkuDetailRecord extends SkuRecord {
+  codigo: string | null;
+  atributos: Record<string, unknown>;
+  color_hex: string | null;
+  color_lab: number[] | null;
+  nombre_producto: string;
+  categoria_id: string | null;
+}
+
+/**
+ * Análisis de una foto ya graduada a `catalogo/`. La escritura de la fila de
+ * `fotos` la hace el repositorio dentro de la misma transacción.
+ */
+export interface ReferenceAnalysis {
+  fotoId: string;
+  /** Nueva clave en `catalogo/`; `null` cuando la foto ya era permanente. */
+  catalogoKey: string | null;
+  embedding: number[];
+  colorLab: number[];
+  recorteKey?: string | null;
+  calidad?: unknown;
+  vista?: 'frontal' | 'detalle' | 'giro_0' | 'giro_6' | 'giro_12' | 'giro_18' | 'otra';
+}
+
+export interface NewSkuInput {
+  codigo: string | null;
+  atributos: Record<string, string | number | boolean>;
+  precio: number | null;
+  costo_referencia: number | null;
+  unidadId: string;
+  colorHex: string | null;
+  ubicacionIds: string[];
+}
+
+export interface CreateProductoRepoInput {
+  nombre: string;
+  descripcion: string | null;
+  categoriaId: string;
+  sku: NewSkuInput;
+  analyses: ReferenceAnalysis[];
+  /** El alta normal promueve cuando está completa; el alta rápida no. */
+  promoverSiCompleto: boolean;
+}
+
+export interface AddSkuRepoInput {
+  productoId: string;
+  sku: NewSkuInput;
+  analyses: ReferenceAnalysis[];
+}
+
+export interface PatchSkuRepoInput {
+  precio?: number | null;
+  costoReferencia?: number | null;
+  atributos?: Record<string, string | number | boolean>;
+  unidadId?: string;
+  colorHex?: string | null;
+  /** Añade imágenes a un BORRADOR; en ACTIVO el handler responde 422. */
+  analyses?: ReferenceAnalysis[];
+}
+
+export interface SkuWriteResult {
+  sku_id: string;
+  estado_catalogo: EstadoCatalogo;
+  faltantes: FaltanteKey[];
+}
+
+export interface CatalogRepository {
+  /** Fila activa de `modelos_vision`; toda referencia nace con este id (I12). */
+  activeModelId(): Promise<string | null>;
+
+  createFoto(input: CreateFotoInput): Promise<FotoRecord>;
+  getFoto(id: string): Promise<FotoRecord | null>;
+
+  getCategoria(id: string): Promise<CategoriaRecord | null>;
+  findOrCreateCategoria(nombre: string): Promise<CategoriaRecord>;
+  defaultCategoria(): Promise<CategoriaRecord>;
+  listCategorias(): Promise<CategoriaRecord[]>;
+
+  getUnidad(id: string): Promise<UnidadRecord | null>;
+  defaultUnidad(): Promise<UnidadRecord>;
+  listUnidades(): Promise<UnidadRecord[]>;
+  createUnidad(input: { codigo: string; nombre: string }): Promise<UnidadRecord>;
+
+  getUbicacion(id: string): Promise<UbicacionRecord | null>;
+  findOrCreateUbicacion(nombre: string): Promise<UbicacionRecord>;
+  listUbicaciones(): Promise<UbicacionRecord[]>;
+  createUbicacion(input: {
+    codigo: string;
+    nombre: string;
+    pasillo?: string | null;
+    estante?: string | null;
+    zona?: 'fija' | 'temporal';
+  }): Promise<UbicacionRecord>;
+
+  getProducto(id: string): Promise<ProductoRecord | null>;
+  getSkuDetail(id: string): Promise<SkuDetailRecord | null>;
+
+  createProducto(input: CreateProductoRepoInput): Promise<CatalogWriteResult>;
+  addSku(input: AddSkuRepoInput): Promise<CatalogWriteResult>;
+  /** Completa un borrador: campos ligeros e imágenes; nunca toca vectores. */
+  patchSku(skuId: string, input: PatchSkuRepoInput): Promise<SkuWriteResult>;
+  /** Única vía de promoción (00 §9). Calcula `faltantes` con `shared`. */
+  promoteSku(skuId: string): Promise<CatalogWriteResult>;
+  /** Faltantes que impedirían promover; usado por el alta y por la promoción. */
+  faltantesOf(skuId: string): Promise<CatalogWriteResult['faltantes']>;
 }
