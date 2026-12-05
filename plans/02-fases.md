@@ -25,7 +25,7 @@ Entregables:
 - `shared` con tipos base y `colors.ts`; solo tipos, esquemas y constantes puras, sin acceso a base de datos.
 - `backend` con `GET /health` que responde 200.
 - Aprovisionamiento de `dev`: rama Neon `dev`, servicios Railway `api` (Node), `worker` (Node, consumidor de colas) y `vision` (Python + `uvicorn`), prefijo R2 `dev/`, preview de Cloudflare, variables y conectividad (ver [`03-operacion.md`](03-operacion.md)). En F0 el `worker` solo arranca, informa y sale con código 0: el consumo `SKIP LOCKED` llega en F6.5, y hasta entonces el servicio no cuesta nada porque un exit 0 con `ON_FAILURE` no se reinicia.
-- Cloudflare se crea a mano en esta fase: Worker que sirve los assets del build, `API_ORIGIN` al `api` de `dev` y regla de borde `Bypass` para `/api/*` con bypass por cookie. El ejemplo de configuración está en [`03-operacion.md`](03-operacion.md) §4.1.
+- Cloudflare se crea a mano en esta fase: Worker que sirve los assets del build y `API_ORIGIN` al `api` de `dev`. El ejemplo de configuración está en [`03-operacion.md`](03-operacion.md) §4.1. La regla de borde `Bypass` para `/api/*` **no** entra aquí: es una Cache Rule y necesita una zona, y en `*.workers.dev` no hay ninguna. Vive en F9.
 - Script de conectividad que comprueba salud de `api`, `vision` y `db` de `dev`. Es `npm run verify:connectivity [-- --origin URL]`, solo lectura: `GET /health` prueba que `api` responde, `GET /health/db` ejecuta un `SELECT 1` real contra Neon, y `GET /health/vision` es el único camino que cruza la red privada porque `vision` no tiene dominio público. El veredicto de `vision` se apoya en el campo `reachable`, no en el código HTTP: `vision` contesta 503 en `/ready` hasta que F3 cargue los pesos, y eso es `not_ready`, no un enlace roto.
 
 Aceptación:
@@ -335,6 +335,7 @@ Entregables:
 - Logs JSON con claves sensibles redactadas (`token`, `password`, `authorization`, `DATABASE_URL`).
 - Aviso de privacidad mínimo: qué se fotografía, dónde se guarda y cuánto se conserva.
 - Worker de Cloudflare: sirve el build y hace proxy de `/api` con pass-through de `text/event-stream`, usando `API_ORIGIN`.
+- Regla de borde `Bypass` para `/api/*` con "bypass cache on cookie", **solo si** el Worker cuelga de un dominio propio en una zona de Cloudflare. Sin zona no hay Cache Rules que crear, y la protección que ya existe es el `Cache-Control: no-store` del middleware de sesión. Llega a F9 y no a F0 por dos razones: necesita una zona, y el riesgo que evita —servir el progreso de un lote a otra sesión— nace con el SSE de F6.5.
 - Runbook de despliegue de `dev` y producción (en [`03-operacion.md`](03-operacion.md)).
 
 Aceptación:
@@ -343,7 +344,7 @@ Aceptación:
 2. Un origen no permitido recibe 403 y un exceso de peticiones recibe 429 con `Retry-After`.
 3. Ningún log contiene una imagen, un vector ni un token.
 4. El runbook permite desplegar `dev` y producción desde cero sin leer código.
-5. El Worker de Cloudflare sirve el build y hace pass-through del stream usando `API_ORIGIN`.
+5. El Worker de Cloudflare sirve el build y hace pass-through del stream usando `API_ORIGIN`. Si el Worker tiene zona propia, además la regla `Bypass` deja constancia de que una respuesta de `/api/*` no se cachea; si sigue en `*.workers.dev`, la comprobación es que la respuesta de `/api/*` llega con `Cache-Control: no-store`.
 
 ## F10 — Cierre y verificación
 

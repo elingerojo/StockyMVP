@@ -83,7 +83,7 @@ Cuatro piezas, todas a mano en el panel de Cloudflare:
 
 1. **Worker con assets**: sirve el build de `frontend` como assets estáticos; no hay otro origen para la app.
 2. **Variable de ambiente**: `API_ORIGIN` apunta al `api` de `dev`; el Worker solo proxya `/api/*` y hace pass-through de `text/event-stream`.
-3. **Regla de borde**: cache `Bypass` para `/api/*` con "bypass cache on cookie", para que un progreso de lote no se sirva a otra sesión.
+3. **Regla de borde** (solo con dominio propio en una zona): cache `Bypass` para `/api/*` con "bypass cache on cookie", para que un progreso de lote no se sirva a otra sesión. En `*.workers.dev` no hay zona, así que no se crea; hasta entonces la protección es el `Cache-Control: no-store` del middleware de sesión.
 4. **Preview de `dev`**: nombre y dominio propios, distintos de los de producción.
 
 Ejemplo de configuración, con el ambiente `dev` separado del de producción:
@@ -155,7 +155,7 @@ Los umbrales de decisión **no** son variables de entorno: viven en `backend/src
 - La cookie se llama `__Host-sesion`: ese prefijo obliga a `Secure`, `Path=/` y **prohíbe** `Domain`.
 - `Set-Cookie` con `HttpOnly`, `Secure`, `SameSite=Lax`, `Max-Age` de un año, y `Cache-Control: no-store` en la respuesta.
 - El Worker **no** reescribe `Set-Cookie` ni cabeceras de autenticación.
-- Borde: regla de cache `Bypass` para `/api/*` con "bypass cache on cookie"; sin eso, un progreso de lote puede servirse a otra persona.
+- Borde: regla de cache `Bypass` para `/api/*` con "bypass cache on cookie"; sin eso, un progreso de lote puede servirse a otra persona. Existe cuando el Worker tiene zona propia (F9); en `*.workers.dev` la cubre el `Cache-Control: no-store` del API.
 - El grupo **Salud** se sirve sin cookie y sin cache: es la sonda de la plataforma y del monitoreo externo, y por eso el middleware de sesión lo excluye por ruta exacta.
 - `/internal/embed` del servicio de visión **no se publica**: solo lo alcanzan `api` y `worker` por la red privada del proveedor, y el arranque falla si el servicio aparece con hostname público.
 - Nada de Cloudflare Access ni Zero Trust: es un segundo inicio de sesión y suma fricción en lugar de quitarla.

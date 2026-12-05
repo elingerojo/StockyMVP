@@ -295,10 +295,12 @@ Verificado contra el despliegue: `/` 200 `text/html`, un asset con hash 200
 `text/javascript`, `/admin` 200 `text/html` (fallback de SPA) y `/health`
 devuelve el cuerpo del API de Railway.
 
-Pendiente: la regla de borde cache `Bypass` para `/api/*` con "bypass cache on
-cookie" es configuracion de zona (Cache Rules). En `*.workers.dev` no hay zona,
-asi que se aplica cuando exista dominio propio. Mientras tanto el Worker no
-cachea nada y el API responde `Cache-Control: no-store`.
+La regla de borde cache `Bypass` para `/api/*` con "bypass cache on cookie" es
+configuracion de zona (Cache Rules), y en `*.workers.dev` no hay zona: no es un
+pendiente de F0, se movio a **F9** junto al resto del endurecimiento del borde.
+La proteccion equivalente ya esta en el repo: [`auth/middleware.ts`](../backend/src/auth/middleware.ts:26)
+responde `Cache-Control: no-store`, y se comprobo en vivo (`curl -D -` contra
+`/health` devuelve ese encabezado).
 
 ## 6. GitHub y despliegue
 
