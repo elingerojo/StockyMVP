@@ -30,6 +30,15 @@ function encodeKeyPath(key: string): string {
   return key.split('/').map(encodeRfc3986).join('/');
 }
 
+function decodeXmlEntities(value: string): string {
+  return value
+    .replace(/</g, '<')
+    .replace(/>/g, '>')
+    .replace(/"/g, '"')
+    .replace(/'/g, "'")
+    .replace(/&/g, '&');
+}
+
 function amzDate(now = new Date()): { amz: string; stamp: string } {
   const amz = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
   return { amz, stamp: amz.slice(0, 8) };
@@ -71,14 +80,23 @@ export class R2ObjectStorage implements ObjectStorage {
 
   private async send(
     method: string,
-    key: string,
+    key: string | null,
     options: {
       body?: Buffer;
       contentType?: string;
       extraHeaders?: Record<string, string>;
+      query?: Record<string, string>;
     } = {},
   ): Promise<Response> {
-    const url = new URL(this.objectUrl(key));
+    // `key === null` apunta al bucket: lo usa ListObjectsV2 (F7).
+    const url = new URL(key === null ? `${this.endpoint}/${this.bucket}` : this.objectUrl(key));
+    const query = options.query ?? {};
+    const canonicalQuery = Object.keys(query)
+      .sort()
+      .map((name) => `${encodeRfc3986(name)}=${encodeRfc3986(query[name] ?? '')}`)
+      .join('&');
+    if (canonicalQuery) url.search = canonicalQuery;
+
     const { amz, stamp } = amzDate();
     const payloadHash = sha256Hex(options.body ?? Buffer.alloc(0));
 
@@ -100,7 +118,7 @@ export class R2ObjectStorage implements ObjectStorage {
     const canonicalRequest = [
       method,
       url.pathname,
-      '',
+      canonicalQuery,
       canonicalHeaders,
       signedHeaders,
       payloadHash,
@@ -197,5 +215,29 @@ export class R2ObjectStorage implements ObjectStorage {
     ].join('\n');
     const signature = hmac(this.signingKey(stamp), stringToSign).toString('hex');
     return `${url.origin}${url.pathname}?${canonicalQuery}&X-Amz-Signature=${signature}`;
+  }
+
+  /**
+   * ListObjectsV2 paginado. Solo se usa para revisar huérfanos bajo `tmp/`; el
+   * llamador nunca pasa un prefijo de `catalogo/` (D33).
+   */
+  async list(prefix: string): Promise<string[]> {
+    const keys: string[] = [];
+    let token: string | null = null;
+    for (let page = 0; page < 100; page += 1) {
+      const query: Record<string, string> = { 'list-type': '2', prefix };
+      if (token) query['continuation-token'] = token;
+      const response = await this.send('GET', null, { query });
+      this.assertOk(response, 'list');
+      const xml = await response.text();
+      for (const match of xml.matchAll(/<Key>([\s\S]*?)<\/Key>/g)) {
+        if (match[1] !== undefined) keys.push(decodeXmlEntities(match[1]));
+      }
+      const truncated = /<IsTruncated>true<\/IsTruncated>/.test(xml);
+      const next = /<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/.exec(xml);
+      if (!truncated || !next?.[1]) break;
+      token = decodeXmlEntities(next[1]);
+    }
+    return keys;
   }
 }

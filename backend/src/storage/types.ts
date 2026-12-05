@@ -18,4 +18,9 @@ export interface ObjectStorage {
   delete(key: string): Promise<void>;
   /** URL firmada en `live`; `null` en `fake`, donde sirve `GET /files/:token`. */
   url(key: string): Promise<string | null>;
+  /**
+   * Lista claves por prefijo. F7 lo usa solo para `tmp/`: `catalogo/` nunca se
+   * lista, y así la revisión de huérfanos no cruza la evidencia permanente.
+   */
+  list(prefix: string): Promise<string[]>;
 }

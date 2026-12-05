@@ -13,12 +13,16 @@ import { productosRouter } from './routes/productos';
 import { stockRouter } from './routes/stock';
 import { metricsRouter } from './routes/metrics';
 import { lotesRouter } from './routes/lotes';
+import { maintenanceRouter } from './routes/maintenance';
+import { httpLatencyMiddleware } from './metrics/http-latency';
 
 export function createApp(deps: AppDeps): Express {
   const app = express();
   app.disable('x-powered-by');
 
   app.use(requestIdMiddleware());
+  // F7: latencia por ruta HTTP para `GET /metrics/latencies`.
+  app.use(httpLatencyMiddleware());
   app.use(corsMiddleware(deps.config.corsOrigins));
   app.use(express.json({ limit: '1mb' }));
   app.use(sessionMiddleware(deps.sessionStore, deps.config));
@@ -34,6 +38,7 @@ export function createApp(deps: AppDeps): Express {
   app.use('/api/v1', stockRouter(deps));
   app.use('/api/v1', lotesRouter(deps));
   app.use('/api/v1', metricsRouter(deps));
+  app.use('/api/v1', maintenanceRouter(deps));
 
   // GET /files/:token only exists with R2_MODE=fake (F4).
   if (deps.config.r2Mode === 'fake') {

@@ -32,6 +32,11 @@ export class FakeObjectStorage implements ObjectStorage {
     return null;
   }
 
+  /** Lista por prefijo en orden estable; `catalogo/` solo se lista si se pide. */
+  async list(prefix: string): Promise<string[]> {
+    return [...this.objects.keys()].filter((key) => key.startsWith(prefix)).sort();
+  }
+
   /** Solo para pruebas: inventario de claves existentes. */
   keys(): string[] {
     return [...this.objects.keys()];
