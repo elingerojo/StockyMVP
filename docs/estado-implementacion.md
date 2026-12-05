@@ -19,7 +19,7 @@ existe en el repositorio** para no deducirlo de nuevo.
 | **F3** | **Completa y verificada en `dev`** | Visión real `onnx` desplegada (`b560881`, Python 3.12.16), `/ready` y `/health/model-pair` en 200, captura live 201 `ALTA_MANUAL`/`cold_start` con `latencia_ms.vision=7837`, `verify:full` y `verify:connectivity` en verde |
 | **F4** | **Completa (local, `fake`)** | `ObjectStorage` fake/live R2 con estanterías `tmp/` y `catalogo/`, `POST /fotos` con token opaco y EXIF eliminado, alta transaccional con `faltantes`, medoid de `skus.color_lab`, variante y promoción, catálogos operativos, `PATCH /skus/:id` de borrador y pantalla de alta por pasos |
 | **F5** | **Completa (local, `fake`)** | Libro de stock derivado (`POST /movimientos` idempotente y sin negativos), consulta paginada de SKU, ficha con stock/movimientos/historial, edición ligera con `sku_ediciones`/`producto_ediciones`, `archivar`/`reactivar`/`merge`, y pantallas de ficha y movimiento |
-| **F6** | **Completa (local, `fake`)** | Cola IndexedDB con captura, movimiento y foto de Bandeja; política pura en `shared`; backoff y reconciliación; Bandeja con tope `LOTE_MAX_ITEMS`, selección múltiple y descarte explícito; Service Worker del shell cacheado; e2e de Playwright en verde (cola offline y Bandeja) |
+| **F6** | **Completa (local y `dev`)** | Cola IndexedDB con captura, movimiento y foto de Bandeja; política pura en `shared`; backoff y reconciliación; Bandeja con tope `LOTE_MAX_ITEMS`, selección múltiple y descarte explícito; Service Worker del shell cacheado; e2e de Playwright en verde en local y contra `dev` (aceptación 7) |
 | **F7–F10** | Pendientes | Ver [`plans/02-fases.md`](../plans/02-fases.md) |
 
 ## F0 — Esqueleto y aprovisionamiento
@@ -427,7 +427,14 @@ workspaces. `verify:full` incorpora `checkLedger`; su ejecución contra Neon
      y la restante se envía.
 - [`e2e/offline-dev.spec.ts`](../e2e/offline-dev.spec.ts): la aceptación 7 real
   contra el Worker de `dev`. Se salta solo si faltan `E2E_ORIGIN` y
-  `E2E_TOKEN` (una invitación de un solo uso); nunca apunta a producción.
+  `E2E_TOKEN`; nunca apunta a producción.
+- [`scripts/e2e-dev.mjs`](../scripts/e2e-dev.mjs): bootstrap y limpieza del
+  e2e de `dev`. Crea la invitación de un solo uso en Neon `dev` (no imprime el
+  token), lanza Playwright con `E2E_DEV_ONLY=1` —sin el servidor estático
+  local— y en `finally` revoca la sesión y borra la invitación.
+- `e2e/soporte.ts` genera un PNG 512×512 texturado: la vision real exige
+  `laplaciano ≥ 30` y brillo en `[0.12, 0.95]`, y un píxel plano daba
+  `IMAGEN_INVALIDA` antes de que la captura se resolviera.
 
 ### Resultado del gate
 
@@ -435,13 +442,18 @@ workspaces. `verify:full` incorpora `checkLedger`; su ejecución contra Neon
   del nivel persistente) y typecheck en los tres workspaces. Se ejecutó dos
   veces seguidas para comprobar estabilidad; `backend/vitest.config.ts` usa un
   solo fork porque en Windows tinypool cerraba un worker a mitad de la corrida.
-- `npm run e2e`: construye el frontend y corre Playwright; **2 passed, 1
-  skipped** (la de `dev`, por falta de `E2E_ORIGIN`/`E2E_TOKEN`).
+- `npm run e2e`: construye el frontend y corre Playwright local; **2 passed, 1
+  skipped** (la de `dev`, que se salta sin credenciales).
+- `npm run e2e:dev`: **1 passed** contra `dev` real el 2026-12-05. La corrida
+  creó su invitación, enroló un aparato temporal, cortó la red, recargó con el
+  shell del Service Worker, reconectó, replicó la captura y dejó 0 invitaciones
+  y 0 sesiones activas de prueba.
 - `dist/browser/sw.js` se genera en el build.
 
-La aceptación 7 sigue pendiente de ejecutarse contra `dev` real: el spec ya
-existe y corre localmente, pero necesita el despliegue, una invitación de un
-solo uso y el nivel `intermedio` en `configuracion` (ver más abajo).
+La aceptación 7 queda **verificada contra `dev`**: Worker de Cloudflare, `api`
+en `711631b`, Neon `dev`, nivel `intermedio` y vision real respondiendo. El
+único insumo manual es `DATABASE_URL` de Neon `dev` en `.env`; el resto lo
+orquesta [`scripts/e2e-dev.mjs`](../scripts/e2e-dev.mjs).
 
 ## Convenciones que las siguientes fases deben respetar
 

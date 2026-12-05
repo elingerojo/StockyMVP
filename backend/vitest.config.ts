@@ -1,15 +1,15 @@
 import { defineConfig } from "vitest/config";
 
 /**
- * Un solo fork y sin paralelismo entre archivos: en Windows, 18 archivos que
- * importan `pg` y `express` a la vez hacen que tinypool cierre un worker a
- * mitad de la corrida ("Worker exited unexpectedly"). La suite tarda ~3 s
- * igual, así que no hay razón para repartirla.
+ * Un solo thread y sin paralelismo entre archivos. Con el pool de `forks` en
+ * Windows, tinypool cerraba el proceso hijo al arrancar ("Worker exited
+ * unexpectedly") de forma intermitente; con `threads` la suite corre 4 veces
+ * seguidas sin fallar y tarda ~3 s igual.
  */
 export default defineConfig({
   test: {
-    pool: "forks",
-    poolOptions: { forks: { singleFork: true } },
+    pool: "threads",
+    poolOptions: { threads: { singleThread: true } },
     fileParallelism: false,
   },
 });

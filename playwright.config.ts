@@ -8,6 +8,9 @@ import { defineConfig, devices } from "@playwright/test";
  * `E2E_TOKEN`. El Service Worker se prueba en `http://127.0.0.1`, que es un
  * contexto seguro, con `?sw=1`.
  */
+// El spec de `dev` habla con el Worker real y no necesita el servidor local.
+const soloDev = process.env.E2E_DEV_ONLY === "1";
+
 export default defineConfig({
   testDir: "./e2e",
   timeout: 90_000,
@@ -20,11 +23,13 @@ export default defineConfig({
     serviceWorkers: "allow",
     trace: "retain-on-failure",
   },
-  webServer: {
-    command: "node scripts/serve-dist.mjs",
-    url: "http://127.0.0.1:4173",
-    reuseExistingServer: true,
-    timeout: 30_000,
-  },
+  webServer: soloDev
+    ? undefined
+    : {
+        command: "node scripts/serve-dist.mjs",
+        url: "http://127.0.0.1:4173",
+        reuseExistingServer: true,
+        timeout: 30_000,
+      },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
 });

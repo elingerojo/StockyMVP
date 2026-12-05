@@ -19,7 +19,7 @@
     "test": "npm run test --workspace @stocky/backend",
     "start": "npm run start --workspace @stocky/backend",
     "e2e": "npm run build --workspace @stocky/frontend && playwright test",
-    "e2e:dev": "playwright test e2e/offline-dev.spec.ts",
+    "e2e:dev": "node scripts/e2e-dev.mjs",
     "db:check": "tsx backend/src/scripts/db-check.ts",
     "migrate": "tsx backend/src/scripts/migrate.ts",
     "purge": "tsx backend/src/scripts/purge.ts",
