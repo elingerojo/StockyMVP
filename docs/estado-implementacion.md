@@ -882,6 +882,11 @@ orquesta [`scripts/e2e-dev.mjs`](../scripts/e2e-dev.mjs).
 - La ventana de SSE se corta a los 45 s y cae a `GET /lotes/:id`: el latido
   mantiene el stream abierto aunque no haya progreso, y D12 declara ese GET
   como respaldo. El primer evento sí se recibió en la corrida live.
+- `npm run verify:smoke` se ejecutó con `API_ORIGIN` al Worker de `dev` (el
+  `.env` local lo apunta a `localhost:3000`): **7 comprobaciones en verde**,
+  solo lectura, con `401 NO_AUTENTICADO` y `Cache-Control: no-store` en
+  `/api/*`. El smoke de producción usa el mismo comando con el origen de
+  producción.
 
 ## Convenciones que las siguientes fases deben respetar
 
