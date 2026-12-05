@@ -326,13 +326,24 @@ async function barrerTmp(
 // 5 — huérfanos de tmp/ (trimestral)
 // ---------------------------------------------------------------------------
 
-async function revisarHuerfanos(
+export interface HuerfanosResult {
+  revisados: boolean;
+  encontrados: number;
+  borrados: number;
+  errores: string[];
+}
+
+/**
+ * Revisión trimestral de `tmp/`. Se exporta aparte para que el smoke de `dev`
+ * pueda ejercer el borrado real sobre un prefijo aislado sin arrastrar el resto
+ * del barrido.
+ */
+export async function revisarHuerfanosTmp(
   pool: Pool,
   storage: ObjectStorage,
   config: AppConfig,
   apply: boolean,
-  report: PurgaReportApi,
-): Promise<void> {
+): Promise<HuerfanosResult> {
   const prefix = `${config.r2Prefix}tmp/`;
   const keys = await storage.list(prefix);
   const filas = await pool.query<FotoClaves>(
@@ -346,22 +357,24 @@ async function revisarHuerfanos(
     for (const key of clavesDe(fila)) conocidas.add(key);
   }
   const huerfanos = keys.filter((key) => !conocidas.has(key));
-  report.huerfanos = {
+  const result: HuerfanosResult = {
     revisados: true,
     encontrados: huerfanos.length,
     borrados: 0,
+    errores: [],
   };
-  if (!apply) return;
+  if (!apply) return result;
   for (const key of huerfanos) {
     try {
       await storage.delete(key);
-      report.huerfanos.borrados += 1;
+      result.borrados += 1;
     } catch (error) {
-      report.errores.push(
+      result.errores.push(
         `huerfano ${key}: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
   }
+  return result;
 }
 
 /**
@@ -386,7 +399,13 @@ export async function runPurge(
   await purgarLotes(pool, config, options.apply, report);
   await barrerTmp(pool, storage, config, options.apply, limiteTmp, report);
   if (options.incluirHuerfanos) {
-    await revisarHuerfanos(pool, storage, config, options.apply, report);
+    const huerfanos = await revisarHuerfanosTmp(pool, storage, config, options.apply);
+    report.huerfanos = {
+      revisados: huerfanos.revisados,
+      encontrados: huerfanos.encontrados,
+      borrados: huerfanos.borrados,
+    };
+    report.errores.push(...huerfanos.errores);
   }
 
   return report;

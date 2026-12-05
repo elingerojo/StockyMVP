@@ -21,6 +21,7 @@
     "e2e": "npm run build --workspace @stocky/frontend && playwright test",
     "e2e:dev": "node scripts/e2e-dev.mjs",
     "smoke:lote": "tsx scripts/dev-lote-smoke.ts",
+    "smoke:f7": "tsx scripts/dev-f7-smoke.ts",
     "db:check": "tsx backend/src/scripts/db-check.ts",
     "migrate": "tsx backend/src/scripts/migrate.ts",
     "purge": "tsx backend/src/scripts/purge.ts",
