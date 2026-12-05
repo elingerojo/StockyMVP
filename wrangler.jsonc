@@ -21,8 +21,10 @@
   },
 
   "vars": {
-    // Unico ambiente desplegado hoy. Cuando exista `dev` en Railway, este valor
-    // pasa a https://<api-dev>.up.railway.app con `wrangler deploy --env dev`.
-    "API_ORIGIN": "https://stockyapi-production.up.railway.app"
+    // Entorno activo: `dev` en Railway. El `production` heredado de la PoC queda
+    // como referencia hasta PE14 (rama Neon de produccion + R2 de produccion),
+    // momento en que el Worker necesitara un `--env production` con su propio
+    // API_ORIGIN.
+    "API_ORIGIN": "https://stockybackend-dev.up.railway.app"
   }
 }
