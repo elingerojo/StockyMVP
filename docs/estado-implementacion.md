@@ -354,8 +354,8 @@ real bajo `dev/` con copia y borrado.
 ### Resultado del gate
 
 `npm run verify:fast` queda en **116 pruebas** y typecheck en los tres
-workspaces. `verify:full` incorpora `checkLedger`; su ejecución contra Neon
-`dev` queda pendiente de credenciales en el entorno de esta sesión.
+workspaces. `verify:full` incorpora `checkLedger`; la corrida contra Neon `dev`
+quedó en verde en F7, con 32 comprobaciones.
 
 ## F6 — Cola offline y Bandeja (cerrada en local)
 
@@ -616,8 +616,9 @@ orquesta [`scripts/e2e-dev.mjs`](../scripts/e2e-dev.mjs).
   intacto.
   El smoke crea su propia invitación y sesión, eleva esa misma fila de sesión
   de forma temporal, revoca y borra todo en `finally`, y nunca imprime tokens.
-- La app descarta `foto_id` barridos con `depurarFotoIds`; el cableado al
-  formulario de autoguardado llega con la ruta de `autoguardados` de F8.
+- La app descarta `foto_id` barridos con `depurarFotoIds`. El cableado quedó
+  cerrado en la tanda de deuda: `GET /autoguardados` filtra al leer contra
+  `fotosExistentes` (ver *Deuda técnica — tanda rápida*).
 
 ## F8 — Niveles de experiencia y administración (cerrada en local)
 
@@ -852,9 +853,10 @@ orquesta [`scripts/e2e-dev.mjs`](../scripts/e2e-dev.mjs).
 ### Resultado del gate
 
 - `npm run verify:fast`: **176 pruebas** y typecheck en los tres workspaces.
-- Los scripts se revisaron con `tsc --noEmit --strict`; el único diagnóstico es
-  el preexistente de `Buffer` en [`backend/src/storage/live.ts`](../backend/src/storage/live.ts:139),
-  ajeno a F10.
+- Los scripts se revisaron con `tsc --noEmit --strict`; el único diagnóstico era
+  el de `Buffer` en [`backend/src/storage/live.ts`](../backend/src/storage/live.ts:139),
+  ajeno a F10 y corregido en la tanda de deuda, que dejó `typecheck:strict` en
+  cero y lo sumó a `verify:fast`.
 - **Corrida live del 2026-12-05** contra `https://stocky.elingerojo.workers.dev`,
   Neon `dev`, R2 `dev/` y vision real: `npm run e2e:dev:completo` terminó con
   **35 comprobaciones y 0 fallos**.
@@ -902,3 +904,43 @@ orquesta [`scripts/e2e-dev.mjs`](../scripts/e2e-dev.mjs).
   `npm run verify:full` contra Neon `dev`; `verify:smoke` solo lectura.
 - **Lotes**: cualquier flujo masivo debe seguir `[BULK-FLOW]` solo si la tarea lo
   pide literalmente; las reglas del repo lo exigen.
+
+## Deuda técnica — tanda rápida (pagada el 2026-12-05)
+
+Plan: [`plans/04-deuda-tanda-rapida.md`](../plans/04-deuda-tanda-rapida.md).
+
+### Lo pagado
+
+- **D1 fotos fantasma.** `CatalogRepository.fotosExistentes(ids)` en
+  [`backend/src/repos/types.ts`](../backend/src/repos/types.ts), con una sola
+  consulta en Pg (`WHERE id = ANY($1::uuid[])`) y filtro contra el mapa en el
+  fake. `GET /autoguardados` descarta al leer los `foto_ids` que el barrido ya
+  borró usando `depurarFotoIds`, en una sola consulta por lista; la fila
+  guardada conserva sus ids, así que reabrir el alta no se corrompe. La prueba
+  nueva vive en
+  [`backend/src/__tests__/experience.test.ts`](../backend/src/__tests__/experience.test.ts).
+- **D2 tipado de `Buffer`.** El chequeo estricto marcaba `TS2769` en
+  [`backend/src/storage/live.ts`](../backend/src/storage/live.ts:139):
+  `Buffer<ArrayBufferLike>` no es asignable a `BodyInit`. `send()` copia el
+  cuerpo a un `Uint8Array` con buffer propio y la firma se calcula sobre los
+  mismos bytes, sin casts. El script raíz `typecheck:strict` cubre el
+  almacenamiento y `verify:full`, y ya forma parte de `verify:fast`.
+- **D3 documentos.** Las tres frases que describían como pendiente algo ya
+  ejecutado quedaron corregidas: la corrida de F5, el cableado de
+  `depurarFotoIds` y el diagnóstico de `Buffer`.
+
+### Evidencia del gate
+
+- `npm run verify:fast`: typecheck en los tres workspaces, `typecheck:strict`
+  con cero diagnósticos y **177 pruebas**.
+- `verify:full` contra Neon `dev` el 2026-12-05: **32 comprobaciones en verde**;
+  la tanda no toca la línea base ni el contrato de `00`.
+
+### Qué sigue en las otras tandas
+
+- **Producto:** ver la foto después de subirla con `R2_MODE=live`; hoy la URL
+  firmada caduca y `GET /files/:token` no se monta.
+- **Infraestructura:** métricas y rate limit en memoria, pool de pruebas de
+  Windows, y `verify:full`/`verify:smoke` en producción después de migrar la
+  rama Neon.
+- **Build:** el builder de Angular no suma `shared` a su programa de tipos.
