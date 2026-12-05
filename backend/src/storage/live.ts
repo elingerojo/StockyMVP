@@ -98,6 +98,10 @@ export class R2ObjectStorage implements ObjectStorage {
     if (canonicalQuery) url.search = canonicalQuery;
 
     const { amz, stamp } = amzDate();
+    // D2: `BodyInit` exige un buffer no compartido y `Buffer` es
+    // `Uint8Array<ArrayBufferLike>`. La copia deja el tipo correcto para `fetch`;
+    // el hash se calcula sobre los mismos bytes, así que la firma no cambia.
+    const body = options.body ? new Uint8Array(options.body) : undefined;
     const payloadHash = sha256Hex(options.body ?? Buffer.alloc(0));
 
     const headers: Record<string, string> = {
@@ -139,7 +143,7 @@ export class R2ObjectStorage implements ObjectStorage {
     return fetch(url.toString(), {
       method,
       headers,
-      ...(options.body ? { body: options.body } : {}),
+      ...(body ? { body } : {}),
     });
   }
 
