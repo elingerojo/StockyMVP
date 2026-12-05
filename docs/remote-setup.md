@@ -67,15 +67,18 @@ aparezca en la salida. `verify:full` falla rapido si falta `DATABASE_URL`. Con l
 
 ## 4. Railway
 
-Proyecto `outstanding-rebirth`. Entorno activo: **`dev`**. Railway no permite
-renombrar un entorno (ni por CLI ni en el panel), asi que se creo con
-`railway environment new dev --duplicate production`, que copia servicios y
-variables.
+Proyecto `outstanding-rebirth`. Un solo entorno: **`dev`**.
 
-| Entorno | Estado | Dominio del API |
-|---|---|---|
-| `dev` | **activo**: Neon `dev`, R2 `dev/`, despliega al hacer push | `stockybackend-dev.up.railway.app` |
-| `production` | heredado de la PoC, mismo Neon `dev`, **a retirar** | `stockyapi-production.up.railway.app` |
+| Entorno | Base | Despliegue | Dominio del API |
+|---|---|---|---|
+| `dev` | Neon `dev`, R2 `dev/` | al hacer push (D35) | `stockybackend-dev.up.railway.app` |
+
+El entorno `production` de la PoC se **elimino**: apuntaba a Neon `dev`,
+arrastraba auto-deploy en cada push y ya nada dependia de el. Railway no permite
+renombrar entornos, asi que `dev` se creo con
+`railway environment new dev --duplicate production` (copia servicios y
+variables) y el viejo se borro con `railway environment delete production`.
+La produccion real se crea en PE14, con Neon y R2 de produccion.
 
 Los servicios se llaman `@stocky/backend` y `@stocky/vision`, no `api`/`worker`.
 El primero coincide con su workspace npm; el segundo es el servicio **Python** y
