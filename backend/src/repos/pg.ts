@@ -4,6 +4,7 @@ import { apiError } from '../errors';
 import { signoForTipo } from './signo';
 import type {
   CandidateRepository,
+  CaptureListFilters,
   CaptureRecord,
   CaptureRepository,
   CreateCaptureInput,
@@ -15,6 +16,7 @@ import type {
   MovementRow,
   Neighbor,
   NeighborSet,
+  PendienteTriage,
   SearchOptions,
   SkuRecord,
 } from './types';
@@ -354,6 +356,7 @@ interface CaptureDbRow {
   scores: unknown;
   metricas: Metricas;
   foto_id: string | null;
+  medios_retirados_en: Date | null;
   parametros_version: number;
   presentacion_version: number;
   latencia_ms: unknown;
@@ -361,8 +364,15 @@ interface CaptureDbRow {
   creado_en: Date;
 }
 
+interface PendienteDbRow extends CaptureDbRow {
+  derivado_en: Date;
+  antiguedad_dias: number | string;
+  medios_retirados: boolean;
+  resuelto: boolean;
+}
+
 const CAPTURE_COLUMNS = `id, client_captura_id, sku_id, decision, motivo, salida, embedding::text AS embedding,
-  color_lab::text AS color_lab, scores, metricas, foto_id, parametros_version,
+  color_lab::text AS color_lab, scores, metricas, foto_id, medios_retirados_en, parametros_version,
   presentacion_version, latencia_ms, lote_item_id, creado_en`;
 
 function mapCapture(row: CaptureDbRow): CaptureRecord {
@@ -378,6 +388,7 @@ function mapCapture(row: CaptureDbRow): CaptureRecord {
     scores: row.scores,
     metricas: row.metricas,
     foto_id: row.foto_id,
+    medios_retirados_en: row.medios_retirados_en,
     parametros_version: row.parametros_version,
     presentacion_version: row.presentacion_version,
     latencia_ms: row.latencia_ms,
@@ -449,10 +460,29 @@ export class PgCaptureRepository implements CaptureRepository {
     return row ? mapCapture(row) : null;
   }
 
-  async list(limit: number): Promise<CaptureRecord[]> {
+  async list(filters: CaptureListFilters | number): Promise<CaptureRecord[]> {
+    const parsed: CaptureListFilters =
+      typeof filters === 'number' ? { limit: filters } : filters;
+    const values: unknown[] = [];
+    const where: string[] = [];
+    if (parsed.decision) {
+      values.push(parsed.decision);
+      where.push(`decision = $${values.length}`);
+    }
+    if (parsed.salida) {
+      values.push(parsed.salida);
+      where.push(`salida = $${values.length}`);
+    }
+    if (parsed.motivo) {
+      values.push(parsed.motivo);
+      where.push(`motivo = $${values.length}`);
+    }
+    values.push(parsed.limit);
     const result = await this.pool.query<CaptureDbRow>(
-      `SELECT ${CAPTURE_COLUMNS} FROM capturas ORDER BY creado_en DESC LIMIT $1`,
-      [limit],
+      `SELECT ${CAPTURE_COLUMNS} FROM capturas
+        ${where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''}
+        ORDER BY creado_en DESC LIMIT $${values.length}`,
+      values,
     );
     return result.rows.map(mapCapture);
   }
@@ -515,14 +545,38 @@ export class PgCaptureRepository implements CaptureRepository {
     return result.rows.map(mapCapture);
   }
 
-  async listPendientes(): Promise<CaptureRecord[]> {
-    const result = await this.pool.query<CaptureDbRow>(
-      `SELECT DISTINCT ${CAPTURE_COLUMNS}
-         FROM capturas c
-         JOIN captura_feedback f ON f.captura_id = c.id
-        WHERE f.resultado = 'derivado'
-        ORDER BY c.creado_en DESC`,
+  /**
+   * F7: un pendiente no es identidad. La consulta conserva la decisión original
+   * y marca si un feedback posterior lo resolvió; no reescribe `capturas`.
+   */
+  async listPendientes(): Promise<PendienteTriage[]> {
+    const result = await this.pool.query<PendienteDbRow>(
+      `SELECT c.*, d.derivado_en,
+              GREATEST(0, floor(extract(epoch FROM (now() - d.derivado_en)) / 86400))::int
+                AS antiguedad_dias,
+              (c.medios_retirados_en IS NOT NULL) AS medios_retirados,
+              EXISTS (
+                SELECT 1 FROM captura_feedback f2
+                 WHERE f2.captura_id = c.id
+                   AND f2.resultado <> 'derivado'
+                   AND f2.creado_en > d.derivado_en
+              ) AS resuelto
+         FROM (SELECT ${CAPTURE_COLUMNS} FROM capturas) c
+         JOIN LATERAL (
+           SELECT f.creado_en AS derivado_en
+             FROM captura_feedback f
+            WHERE f.captura_id = c.id AND f.resultado = 'derivado'
+            ORDER BY f.creado_en DESC
+            LIMIT 1
+         ) d ON true
+        ORDER BY d.derivado_en DESC`,
     );
-    return result.rows.map(mapCapture);
+    return result.rows.map((row) => ({
+      ...mapCapture(row),
+      derivado_en: row.derivado_en,
+      antiguedad_dias: Number(row.antiguedad_dias),
+      medios_retirados: row.medios_retirados === true,
+      resuelto: row.resuelto === true,
+    }));
   }
 }

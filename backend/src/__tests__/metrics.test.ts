@@ -27,7 +27,7 @@ describe('GET /metrics/latencies', () => {
     expect(elevada.status).toBe(200);
   });
 
-  it('devuelve las series vacias en modo fake', async () => {
+  it('devuelve las series vacias de base y la latencia por ruta en modo fake', async () => {
     const { app, store } = buildTestApp();
     const cookie = await enrol(app, store, 'metrics-2');
     await elevate(app, cookie);
@@ -40,7 +40,8 @@ describe('GET /metrics/latencies', () => {
     expect(response.body.modo).toBe('fake');
     expect(response.body.por_etapa).toEqual([]);
     expect(response.body.inferencias_por_dia).toEqual([]);
-    expect(response.body.por_ruta).toEqual([]);
+    // F7: `por_ruta` sale del registro en memoria del proceso, no de la base.
+    expect(Array.isArray(response.body.por_ruta)).toBe(true);
   });
 
   it('persiste latencia_ms en la captura', async () => {

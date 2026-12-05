@@ -5,6 +5,7 @@ import { apiError } from '../errors';
 import { signoForTipo } from './signo';
 import type {
   CandidateRepository,
+  CaptureListFilters,
   CaptureRecord,
   CaptureRepository,
   CreateCaptureInput,
@@ -16,6 +17,7 @@ import type {
   MovementRow,
   Neighbor,
   NeighborSet,
+  PendienteTriage,
   SearchOptions,
   SkuRecord,
 } from './types';
@@ -274,6 +276,7 @@ export class MemoryCaptureRepository implements CaptureRepository {
       id: randomUUID(),
       sku_id: input.sku_id ?? null,
       lote_item_id: input.lote_item_id ?? null,
+      medios_retirados_en: null,
       creado_en: new Date(),
       latencia_ms: input.latencia_ms ?? null,
     };
@@ -291,10 +294,18 @@ export class MemoryCaptureRepository implements CaptureRepository {
     return this.captures.get(id) ?? null;
   }
 
-  async list(limit: number): Promise<CaptureRecord[]> {
+  async list(filters: CaptureListFilters | number): Promise<CaptureRecord[]> {
+    const parsed: CaptureListFilters =
+      typeof filters === 'number' ? { limit: filters } : filters;
     return [...this.captures.values()]
+      .filter((capture) => {
+        if (parsed.decision && capture.decision !== parsed.decision) return false;
+        if (parsed.salida && capture.salida !== parsed.salida) return false;
+        if (parsed.motivo && capture.motivo !== parsed.motivo) return false;
+        return true;
+      })
       .sort((a, b) => b.creado_en.getTime() - a.creado_en.getTime())
-      .slice(0, limit);
+      .slice(0, parsed.limit);
   }
 
   async addFeedback(input: {
@@ -341,11 +352,36 @@ export class MemoryCaptureRepository implements CaptureRepository {
     return [];
   }
 
-  async listPendientes(): Promise<CaptureRecord[]> {
-    const ids = new Set(
-      this.feedbacks.filter((feedback) => feedback.resultado === 'derivado').map((f) => f.captura_id),
-    );
-    return [...this.captures.values()].filter((capture) => ids.has(capture.id));
+  /**
+   * F7: la cola de triage conserva la captura original. Un feedback posterior a
+   * `derivado` la marca resuelta; nada reescribe la fila de `capturas` (I29).
+   */
+  async listPendientes(): Promise<PendienteTriage[]> {
+    const out: PendienteTriage[] = [];
+    const ahora = Date.now();
+    for (const capture of this.captures.values()) {
+      const feedbacks = this.feedbacks.filter((feedback) => feedback.captura_id === capture.id);
+      const derivado = feedbacks
+        .filter((feedback) => feedback.resultado === 'derivado')
+        .sort((a, b) => b.creado_en.getTime() - a.creado_en.getTime())[0];
+      if (!derivado) continue;
+      const resuelto = feedbacks.some(
+        (feedback) =>
+          feedback.resultado !== 'derivado' &&
+          feedback.creado_en.getTime() > derivado.creado_en.getTime(),
+      );
+      out.push({
+        ...capture,
+        derivado_en: derivado.creado_en,
+        antiguedad_dias: Math.max(
+          0,
+          Math.floor((ahora - derivado.creado_en.getTime()) / 86_400_000),
+        ),
+        medios_retirados: capture.medios_retirados_en !== null,
+        resuelto,
+      });
+    }
+    return out.sort((a, b) => b.derivado_en.getTime() - a.derivado_en.getTime());
   }
 
   drilldownsOf(capturaId: string): DrilldownRecord[] {

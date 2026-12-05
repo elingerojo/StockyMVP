@@ -2,20 +2,23 @@ import { Router } from 'express';
 import multer from 'multer';
 import {
   PRESENTACION_VERSION,
+  capturasListQuerySchema,
   drilldownSchema,
   feedbackSchema,
   uuidSchema,
   type Candidato,
+  type CapturaAuditoria,
   type CapturaResponse,
   type Flags,
   type Metricas,
+  type PendienteTriageApi,
 } from '@stocky/shared';
 import type { AppDeps } from '../deps';
 import { apiError } from '../errors';
 import { requireElevation, requireSession } from '../auth/middleware';
 import { decide, round4 } from '../decision/engine';
 import { DECISION_PARAMETERS } from '../decision/parameters';
-import type { CaptureRecord } from '../repos/types';
+import type { CaptureRecord, PendienteTriage } from '../repos/types';
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -50,18 +53,32 @@ function buildResponse(capture: CaptureRecord, flags: Flags): CapturaResponse {
   };
 }
 
-function safeCapture(capture: CaptureRecord) {
-  // The vector never leaves the server.
+/** F7: el Top-12 se devuelve auditado, con su `nivel`, y el vector nunca sale. */
+function safeCapture(capture: CaptureRecord): CapturaAuditoria {
   return {
-    id: capture.id,
+    captura_id: capture.id,
     client_captura_id: capture.client_captura_id,
     decision: capture.decision,
     motivo: capture.motivo,
     salida: capture.salida,
     presentacion_version: capture.presentacion_version,
     parametros_version: capture.parametros_version,
-    scores: capture.scores,
-    creado_en: capture.creado_en,
+    candidatos: (capture.scores as Candidato[]) ?? [],
+    metricas: capture.metricas,
+    foto_id: capture.foto_id,
+    medios_retirados_en: capture.medios_retirados_en?.toISOString() ?? null,
+    latencia_ms: (capture.latencia_ms as Record<string, number> | null) ?? null,
+    creado_en: capture.creado_en.toISOString(),
+  };
+}
+
+function safePendiente(pendiente: PendienteTriage): PendienteTriageApi {
+  return {
+    ...safeCapture(pendiente),
+    derivado_en: pendiente.derivado_en.toISOString(),
+    antiguedad_dias: pendiente.antiguedad_dias,
+    medios_retirados: pendiente.medios_retirados,
+    resuelto: pendiente.resuelto,
   };
 }
 
@@ -172,11 +189,24 @@ export function capturasRouter(deps: AppDeps): Router {
     res.status(201).json(buildResponse(capture, deps.experience.flags()));
   });
 
-  // Global reading of captures requires elevation.
+  /**
+   * Lectura global (elevada). Con `pendientes=1` devuelve la cola de triage:
+   * un pendiente conserva la decisión original y su antigüedad, y la marca de
+   * medios retirados cuando el barrido ya borró el pixel (I29, I33).
+   */
   router.get('/capturas', requireSession, requireElevation, async (req, res) => {
-    const rawLimit = Number(req.query.limit ?? 50);
-    const limit = Number.isFinite(rawLimit) ? Math.min(200, Math.max(1, rawLimit)) : 50;
-    const captures = await deps.captureRepo.list(limit);
+    const query = capturasListQuerySchema.parse(req.query);
+    if (query.pendientes === '1') {
+      const pendientes = await deps.captureRepo.listPendientes();
+      res.status(200).json({ capturas: pendientes.map(safePendiente) });
+      return;
+    }
+    const captures = await deps.captureRepo.list({
+      limit: query.limit,
+      decision: query.decision ?? null,
+      salida: query.salida ?? null,
+      motivo: query.motivo ?? null,
+    });
     res.status(200).json({ capturas: captures.map(safeCapture) });
   });
 

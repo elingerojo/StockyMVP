@@ -1,14 +1,17 @@
 import { Router } from 'express';
+import type { MetricasLatenciaResponse } from '@stocky/shared';
 import type { AppDeps } from '../deps';
 import { requireElevation, requireSession } from '../auth/middleware';
+import { httpLatency } from '../metrics/http-latency';
 
 /**
- * F3: con que frecuencia y con que latencia se ejerce la inferencia.
+ * F3/F7: con que frecuencia y con que latencia se ejerce la inferencia.
  *
- * La fuente es la propia fila de `capturas.latencia_ms`, que se escribe una vez
- * por captura. No hay cuota ni contador aparte: contar inferencias por dia es
- * contar capturas con la etapa `vision`. `por_ruta` se llena en F7, cuando la
- * instrumentacion HTTP persiste por ruta.
+ * La fuente de `por_etapa` es la propia fila de `capturas.latencia_ms`, que se
+ * escribe una vez por captura. No hay cuota ni contador aparte: contar
+ * inferencias por dia es contar capturas con la etapa `vision`. `por_ruta` sale
+ * del registro en memoria del proceso `api` (`httpLatencyMiddleware`), que es
+ * suficiente porque el plan fija una sola instancia.
  */
 interface EtapaRow {
   etapa: string;
@@ -57,13 +60,15 @@ export function metricsRouter(deps: AppDeps): Router {
   const router = Router();
 
   router.get('/metrics/latencies', requireSession, requireElevation, async (_req, res) => {
+    const porRuta = httpLatency.snapshot();
     if (!deps.db) {
-      res.status(200).json({
+      const body: MetricasLatenciaResponse = {
         modo: 'fake',
         por_etapa: [],
-        por_ruta: [],
+        por_ruta: porRuta,
         inferencias_por_dia: [],
-      });
+      };
+      res.status(200).json(body);
       return;
     }
 
@@ -72,7 +77,7 @@ export function metricsRouter(deps: AppDeps): Router {
       deps.db.query<DiaRow>(INFERENCIAS_SQL),
     ]);
 
-    res.status(200).json({
+    const body: MetricasLatenciaResponse = {
       modo: 'postgres',
       por_etapa: etapas.rows.map((row) => ({
         etapa: row.etapa,
@@ -80,13 +85,13 @@ export function metricsRouter(deps: AppDeps): Router {
         p50: num(row.p50),
         p95: num(row.p95),
       })),
-      // F7 instrumenta la latencia por ruta HTTP; F3 solo persiste por etapa.
-      por_ruta: [],
+      por_ruta: porRuta,
       inferencias_por_dia: dias.rows.map((row) => ({
         dia: row.dia,
         n: Number(row.n),
       })),
-    });
+    };
+    res.status(200).json(body);
   });
 
   return router;

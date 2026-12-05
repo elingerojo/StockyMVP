@@ -500,11 +500,20 @@ async function checkStorage(config: AppConfig, checks: Check[]): Promise<void> {
     await storage.copy(tmpKey, catalogoKey);
     const copied = await storage.get(catalogoKey);
     const prefijoOk = config.r2Prefix === '' || tmpKey.startsWith(config.r2Prefix);
+    // F7: el listado por prefijo ve `tmp/` y nunca `catalogo/`.
+    const tmpKeys = await storage.list(`${config.r2Prefix}tmp/`);
+    const listadoOk = tmpKeys.includes(tmpKey) && !tmpKeys.includes(catalogoKey);
     addCheck(
       checks,
       'objetos R2 dev',
       Boolean(copied) && prefijoOk,
       `tmp=${tmpKey} catalogo=${catalogoKey}`,
+    );
+    addCheck(
+      checks,
+      'listado por prefijo tmp/',
+      listadoOk,
+      `tmp visibles=${tmpKeys.length}`,
     );
     await storage.delete(catalogoKey);
     await storage.delete(tmpKey);
@@ -603,6 +612,239 @@ async function checkLotes(client: PoolClient, checks: Check[]): Promise<void> {
   );
 }
 
+/**
+ * F7: retención, purga y protecciones. Todo dentro de la transacción revertida.
+ *
+ * - El sello de medios es una sola sentencia y el `CHECK` exige `foto_id` nulo.
+ * - El barrido de `tmp/` solo elige fotos sin referencias ni fotos de ubicación.
+ * - La purga borra referencias de nivel SKU y conserva las de nivel producto o
+ *   categoría.
+ * - La purga de lotes conserva la captura y deja su `lote_item_id` en NULL.
+ */
+async function checkPurga(client: PoolClient, checks: Check[]): Promise<void> {
+  const suffix = randomUUID();
+  const modelo = await firstRow(
+    client,
+    `SELECT id FROM modelos_vision WHERE activo LIMIT 1`,
+  );
+  const modeloId = String(modelo?.id ?? '');
+
+  // Retención: la captura se sella antes de borrar la foto.
+  const foto = await firstRow(
+    client,
+    `INSERT INTO fotos (bucket_key, mime) VALUES ($1, 'image/jpeg') RETURNING id`,
+    [`tmp/2099/01/01/ret-${suffix}`],
+  );
+  const fotoId = String(foto?.id ?? '');
+  const captura = await firstRow(
+    client,
+    `INSERT INTO capturas
+       (client_captura_id, decision, motivo, salida, scores, metricas, foto_id,
+        parametros_version, presentacion_version, creado_en)
+     VALUES ($1, 'ALTA_MANUAL', 'cold_start', 'ALTA_MANUAL', '[]'::jsonb,
+             '{"s1":0,"gap":0,"std":0,"range":0,"parametros_version":4}'::jsonb,
+             $2, 4, 1, now() - interval '40 days')
+     RETURNING id`,
+    [`verify-f7-ret-${suffix}`, fotoId],
+  );
+  const capturaId = String(captura?.id ?? '');
+  const sellada = await firstRow(
+    client,
+    `UPDATE capturas
+        SET foto_id = NULL, medios_retirados_en = now()
+      WHERE foto_id = $1 AND medios_retirados_en IS NULL
+      RETURNING id, foto_id, medios_retirados_en, decision, scores`,
+    [fotoId],
+  );
+  const selloOk =
+    String(sellada?.id ?? '') === capturaId &&
+    sellada?.foto_id === null &&
+    sellada?.medios_retirados_en !== null;
+  addCheck(
+    checks,
+    'retencion sella captura',
+    selloOk,
+    `captura=${capturaId} foto_id=${String(sellada?.foto_id)}`,
+  );
+  const conservada = await firstRow(
+    client,
+    `SELECT decision, scores, medios_retirados_en FROM capturas WHERE id = $1`,
+    [capturaId],
+  );
+  addCheck(
+    checks,
+    'captura retenida conserva auditoria',
+    conservada?.decision === 'ALTA_MANUAL' &&
+      conservada?.medios_retirados_en !== null &&
+      Array.isArray(conservada?.scores),
+    `decision=${String(conservada?.decision)} medios=si`,
+  );
+
+  const fotoViva = await firstRow(
+    client,
+    `INSERT INTO fotos (bucket_key, mime) VALUES ($1, 'image/jpeg') RETURNING id`,
+    [`tmp/2099/01/01/viva-${suffix}`],
+  );
+  const fotoVivaId = String(fotoViva?.id ?? '');
+  const capViva = await firstRow(
+    client,
+    `INSERT INTO capturas
+       (client_captura_id, decision, motivo, salida, scores, metricas, foto_id,
+        parametros_version, presentacion_version)
+     VALUES ($1, 'ALTA_MANUAL', 'cold_start', 'ALTA_MANUAL', '[]'::jsonb,
+             '{"s1":0,"gap":0,"std":0,"range":0,"parametros_version":4}'::jsonb, $2, 4, 1)
+     RETURNING id`,
+    [`verify-f7-viva-${suffix}`, fotoVivaId],
+  );
+  const violaCheck = await expectFailure(
+    client,
+    `UPDATE capturas SET medios_retirados_en = now() WHERE id = $1`,
+    [String(capViva?.id ?? '')],
+  );
+  addCheck(
+    checks,
+    'CHECK medios retirados',
+    violaCheck,
+    violaCheck ? 'rechaza sello con foto viva' : 'acepto sello con foto viva',
+  );
+
+  // Una foto con referencia no es candidata del barrido.
+  const fotoRef = await firstRow(
+    client,
+    `INSERT INTO fotos (bucket_key, mime) VALUES ($1, 'image/jpeg') RETURNING id`,
+    [`tmp/2099/01/01/ref-${suffix}`],
+  );
+  const fotoRefId = String(fotoRef?.id ?? '');
+  await client.query(
+    `INSERT INTO referencias_visuales
+       (foto_id, modelo_vision_id, embedding, categoria_id)
+     VALUES ($1, $2, $3::halfvec, '00000000-0000-4000-8000-000000000100')`,
+    [fotoRefId, modeloId, normalizedEmbeddingLiteral()],
+  );
+  const candidata = await firstRow(
+    client,
+    `SELECT count(*)::int AS n FROM fotos f
+      WHERE f.id = $1
+        AND NOT EXISTS (SELECT 1 FROM referencias_visuales r WHERE r.foto_id = f.id)
+        AND NOT EXISTS (SELECT 1 FROM ubicacion_fotos u WHERE u.foto_id = f.id)`,
+    [fotoRefId],
+  );
+  addCheck(
+    checks,
+    'barrido respeta referencias',
+    Number(candidata?.n ?? -1) === 0,
+    `candidatas=${String(candidata?.n)}`,
+  );
+
+  // Purga de ciclo: SKU agotado → purgado sin tocar la referencia padre.
+  const producto = await firstRow(
+    client,
+    `INSERT INTO productos (categoria_id, nombre, estado_catalogo)
+     VALUES ('00000000-0000-4000-8000-000000000100', $1, 'ACTIVO') RETURNING id`,
+    [`verify-f7-prod-${suffix}`],
+  );
+  const productoId = String(producto?.id ?? '');
+  const sku = await firstRow(
+    client,
+    `INSERT INTO skus
+       (producto_id, codigo, atributos, color_hex, color_lab, unidad_id, precio,
+        estado_catalogo, estado_ciclo_vida, fecha_ingreso)
+     VALUES ($1, $2, '{}'::jsonb, '#112233', '[50,10,10]'::vector,
+             '00000000-0000-4000-8000-000000000001', 10, 'ACTIVO', 'activo',
+             now() - interval '70 days')
+     RETURNING id`,
+    [productoId, `verify-f7-sku-${suffix}`],
+  );
+  const skuId = String(sku?.id ?? '');
+  await client.query(
+    `INSERT INTO referencias_visuales
+       (foto_id, modelo_vision_id, embedding, sku_id)
+     VALUES ($1, $2, $3::halfvec, $4)`,
+    [fotoRefId, modeloId, normalizedEmbeddingLiteral(), skuId],
+  );
+  const agotado = await firstRow(
+    client,
+    `UPDATE skus
+        SET estado_ciclo_vida = 'agotado',
+            fecha_agotado = now(),
+            purgar_desde = now() - interval '1 day'
+      WHERE id = $1 RETURNING estado_ciclo_vida`,
+    [skuId],
+  );
+  addCheck(
+    checks,
+    'ciclo marca agotado',
+    agotado?.estado_ciclo_vida === 'agotado',
+    `estado=${String(agotado?.estado_ciclo_vida)}`,
+  );
+  await client.query(`DELETE FROM referencias_visuales WHERE sku_id = $1`, [skuId]);
+  await client.query(
+    `UPDATE skus SET estado_ciclo_vida = 'purgado', purgar_desde = NULL WHERE id = $1`,
+    [skuId],
+  );
+  const refsSku = await firstRow(
+    client,
+    `SELECT count(*)::int AS n FROM referencias_visuales WHERE sku_id = $1`,
+    [skuId],
+  );
+  const refsPadre = await firstRow(
+    client,
+    `SELECT count(*)::int AS n FROM referencias_visuales WHERE categoria_id = '00000000-0000-4000-8000-000000000100'`,
+  );
+  addCheck(
+    checks,
+    'purga conserva referencia padre',
+    Number(refsSku?.n ?? -1) === 0 && Number(refsPadre?.n ?? 0) >= 1,
+    `sku=${String(refsSku?.n)} padre=${String(refsPadre?.n)}`,
+  );
+
+  // Purga de lotes: la captura y el movimiento sobreviven con FK en NULL.
+  const lote = await firstRow(
+    client,
+    `INSERT INTO lotes (client_lote_id, tipo, estado, total, actualizado_en)
+     VALUES ($1, 'capturas', 'COMPLETADO', 1, now() - interval '60 days')
+     RETURNING id`,
+    [`verify-f7-lote-${suffix}`],
+  );
+  const loteId = String(lote?.id ?? '');
+  const item = await firstRow(
+    client,
+    `INSERT INTO lote_items (lote_id, client_item_id, payload)
+     VALUES ($1, $2, '{}'::jsonb) RETURNING id`,
+    [loteId, `item-${suffix}`],
+  );
+  const itemId = String(item?.id ?? '');
+  const capLote = await firstRow(
+    client,
+    `INSERT INTO capturas
+       (client_captura_id, decision, motivo, salida, scores, metricas,
+        parametros_version, presentacion_version, lote_item_id)
+     VALUES ($1, 'ALTA_MANUAL', 'cold_start', 'ALTA_MANUAL', '[]'::jsonb,
+             '{"s1":0,"gap":0,"std":0,"range":0,"parametros_version":4}'::jsonb,
+             4, 1, $2)
+     RETURNING id`,
+    [`verify-f7-cap-lote-${suffix}`, itemId],
+  );
+  const capLoteId = String(capLote?.id ?? '');
+  await client.query(`DELETE FROM lotes WHERE id = $1`, [loteId]);
+  const itemsRestantes = await firstRow(
+    client,
+    `SELECT count(*)::int AS n FROM lote_items WHERE lote_id = $1`,
+    [loteId],
+  );
+  const capRestante = await firstRow(
+    client,
+    `SELECT lote_item_id FROM capturas WHERE id = $1`,
+    [capLoteId],
+  );
+  addCheck(
+    checks,
+    'purga de lotes conserva captura',
+    Number(itemsRestantes?.n ?? -1) === 0 && capRestante?.lote_item_id === null,
+    `items=${String(itemsRestantes?.n)} captura=${capLoteId}`,
+  );
+}
+
 async function main(): Promise<void> {
   loadDotEnv();
   const config = loadConfig();
@@ -628,6 +870,7 @@ async function main(): Promise<void> {
       await checkConstraints(client, checks);
       await checkLedger(client, checks);
       await checkLotes(client, checks);
+      await checkPurga(client, checks);
     } finally {
       // Nunca deja datos de prueba en `dev`.
       await client.query('ROLLBACK').catch(() => undefined);
@@ -650,7 +893,7 @@ async function main(): Promise<void> {
     return;
   }
   console.log(
-    'verify:full: linea base, contrato de F1, libro de stock de F5 y vision de F3 verificados.',
+    'verify:full: linea base, contrato de F1, libro de stock de F5, vision de F3 y retencion/purga de F7 verificados.',
   );
 }
 
