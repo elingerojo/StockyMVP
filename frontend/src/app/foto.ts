@@ -43,3 +43,16 @@ export function nuevoClientCapturaId(): string {
   }
   return `cap-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
+
+/**
+ * `client_lote_id` determinista por contenido: reintentar el mismo envio
+ * devuelve el lote original (I19) sin añadir items ni duplicar capturas.
+ */
+export function clientLoteIdPara(ids: readonly string[]): string {
+  const base = [...ids].sort().join("|");
+  let hash = 5381;
+  for (let i = 0; i < base.length; i += 1) {
+    hash = ((hash * 33) ^ base.charCodeAt(i)) >>> 0;
+  }
+  return `lote-${hash.toString(36)}-${ids.length}`;
+}

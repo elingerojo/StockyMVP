@@ -9,6 +9,7 @@ import { comprimirFoto, nuevoClientCapturaId } from "./foto";
 import { cuerpoDeEnrolar, leerTokenDeFragmento } from "./invitacion";
 import { ColaOffline } from "./offline/cola-offline.service";
 import { ResultadoComponent } from "./resultado.component";
+import { RevisionComponent, type DecisionRevision } from "./revision.component";
 
 type ApiEstado = "sin-probar" | "ok" | "error";
 
@@ -21,7 +22,14 @@ type ApiEstado = "sin-probar" | "ok" | "error";
 @Component({
   selector: "app-root",
   standalone: true,
-  imports: [ResultadoComponent, AltaComponent, FichaComponent, ColaComponent, BandejaComponent],
+  imports: [
+    ResultadoComponent,
+    AltaComponent,
+    FichaComponent,
+    ColaComponent,
+    BandejaComponent,
+    RevisionComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <main class="mx-auto flex min-h-dvh w-full max-w-md flex-col gap-6 px-5 py-8">
@@ -140,6 +148,25 @@ type ApiEstado = "sin-probar" | "ok" | "error";
         />
       } @else {
         <section class="flex flex-col gap-4">
+          @if (cola.progreso(); as progreso) {
+            <p
+              data-testid="lote-progreso"
+              class="rounded-lg border border-sky-800/60 bg-sky-950/30 p-2 text-xs text-sky-200"
+            >
+              Lote {{ progreso.lote_id.slice(0, 8) }} · {{ progreso.estado }} ·
+              {{ progreso.procesados }}/{{ progreso.total }}
+            </p>
+          }
+
+          @if (cola.revision(); as revision) {
+            <app-revision
+              [loteId]="revision.lote_id"
+              [items]="revision.items"
+              (confirmar)="confirmarRevision($event)"
+              (descartar)="cola.limpiarRevision()"
+            />
+          }
+
           @if (cola.puedeLote() || cola.bandeja().length > 0) {
             <app-bandeja
               [entradas]="cola.bandeja()"
@@ -494,6 +521,11 @@ export class AppComponent {
     this.mensaje.set(null);
     this.aviso.set(null);
     await this.cola.enviarBandeja(ids);
+  }
+
+  /** Confirmacion explicita de la revision: crea el lote de efectos (I20). */
+  protected confirmarRevision(decisiones: DecisionRevision[]): void {
+    void this.cola.aplicarRevision(decisiones);
   }
 
   protected descartarDeCola(id: string): void {

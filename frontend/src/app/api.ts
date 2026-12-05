@@ -9,6 +9,11 @@ import type {
   EnrolarInput,
   FeedbackResultado,
   FotoUploadResponse,
+  LoteApi,
+  LoteCreateResponse,
+  LoteItemsResponse,
+  LoteProgresoEvento,
+  LoteTipo,
   MovimientoResponse,
   ProductoDetalleResponse,
   SkuFichaResponse,
@@ -51,6 +56,21 @@ export interface SkuEdicionInput {
   precio?: number;
   costo_referencia?: number;
   color_hex?: string;
+}
+
+/** Un ítem de lote ya subido: el lote no recibe binarios (00 §9). */
+export interface LoteItemEnvio {
+  client_item_id: string;
+  payload: Record<string, unknown>;
+}
+
+/** Contrato de `POST /lotes`: `202` con `lote_id` y `total`. */
+export interface LoteCreateInput {
+  tipo: LoteTipo;
+  client_lote_id: string;
+  confirmado_en?: string;
+  lote_origen_id?: string;
+  items: LoteItemEnvio[];
 }
 
 /** Datos del formulario de alta; `productoId` convierte el envío en variante. */
@@ -228,6 +248,49 @@ export class StockyApi {
     return firstValueFrom(
       this.http.post<ArchivarSkuResponse>(`/api/v1/skus/${skuId}/archivar`, {}),
     );
+  }
+
+  // -------------------------------------------------------------------------
+  // Lotes (F6.5)
+  // -------------------------------------------------------------------------
+
+  /** Encola un lote entero en una sola peticion; responde `202`. */
+  async crearLote(input: LoteCreateInput): Promise<LoteCreateResponse> {
+    return firstValueFrom(
+      this.http.post<LoteCreateResponse>("/api/v1/lotes", input),
+    );
+  }
+
+  /** Respaldo de polling cuando el stream SSE se corta (D12). */
+  async lote(loteId: string): Promise<LoteApi> {
+    const respuesta = await firstValueFrom(
+      this.http.get<{ lote: LoteApi }>(`/api/v1/lotes/${loteId}`),
+    );
+    return respuesta.lote;
+  }
+
+  async loteItems(loteId: string): Promise<LoteItemsResponse> {
+    return firstValueFrom(
+      this.http.get<LoteItemsResponse>(`/api/v1/lotes/${loteId}/items`),
+    );
+  }
+
+  /**
+   * `GET /lotes/:id/eventos` con la misma cookie: `EventSource` la envia sola
+   * y ningun secreto viaja en la URL (D25).
+   */
+  eventosLote(loteId: string, alEvento: (evento: LoteProgresoEvento) => void): EventSource {
+    const fuente = new EventSource(`/api/v1/lotes/${loteId}/eventos`, {
+      withCredentials: true,
+    });
+    fuente.addEventListener("lote", (evento) => {
+      try {
+        alEvento(JSON.parse((evento as MessageEvent<string>).data) as LoteProgresoEvento);
+      } catch {
+        // Un evento ilegible no rompe el seguimiento: el polling lo respalda.
+      }
+    });
+    return fuente;
   }
 
   /** `POST /productos` y `POST /productos/:id/skus` devuelven `faltantes`. */
