@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from "@a
 import { categoriaSugerida, type CapturaResponse, type CatalogWriteResult } from "@stocky/shared";
 import { StockyApi, esFalloDeRed, mensajeDeError, type SesionActual } from "./api";
 import { AltaComponent } from "./alta.component";
+import { AuditoriaComponent } from "./auditoria.component";
 import { BandejaComponent } from "./bandeja.component";
 import { ColaComponent } from "./cola.component";
 import { FichaComponent } from "./ficha.component";
@@ -29,6 +30,7 @@ type ApiEstado = "sin-probar" | "ok" | "error";
     ColaComponent,
     BandejaComponent,
     RevisionComponent,
+    AuditoriaComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -124,6 +126,8 @@ type ApiEstado = "sin-probar" | "ok" | "error";
             <span class="font-mono text-xs">#i=…</span>— para activarlo.
           </p>
         </section>
+      } @else if (auditoriaAbierta()) {
+        <app-auditoria (cerrar)="auditoriaAbierta.set(false)" />
       } @else if (altaAbierta()) {
         <app-alta
           [captura]="respuesta()"
@@ -266,6 +270,14 @@ type ApiEstado = "sin-probar" | "ok" | "error";
             volver la conexión. Con la Bandeja puedes fotografiar varias piezas sin esperar la
             decisión.
           </p>
+          <button
+            type="button"
+            data-testid="abrir-auditoria"
+            (click)="auditoriaAbierta.set(true)"
+            class="w-full rounded-lg border border-slate-700 px-4 py-2 text-xs font-medium text-slate-300"
+          >
+            Auditoría y pendientes
+          </button>
         </section>
       }
     </main>
@@ -295,6 +307,7 @@ export class AppComponent {
   protected readonly aviso = signal<string | null>(null);
   protected readonly respuesta = signal<CapturaResponse | null>(null);
   protected readonly altaAbierta = signal(false);
+  protected readonly auditoriaAbierta = signal(false);
   protected readonly altaProductoId = signal<string | null>(null);
   protected readonly fichaSku = signal<string | null>(null);
   private altaGuardadaPendiente = false;

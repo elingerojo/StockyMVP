@@ -5,6 +5,7 @@ import type {
   ApiErrorCode,
   ArchivarSkuResponse,
   CapturaResponse,
+  CapturasListResponse,
   CatalogWriteResult,
   EnrolarInput,
   FeedbackResultado,
@@ -14,8 +15,11 @@ import type {
   LoteItemsResponse,
   LoteProgresoEvento,
   LoteTipo,
+  MetricasLatenciaResponse,
   MovimientoResponse,
+  PendientesResponse,
   ProductoDetalleResponse,
+  PurgaReportApi,
   SkuFichaResponse,
   SkuListResponse,
 } from "@stocky/shared";
@@ -159,6 +163,14 @@ export class StockyApi {
     }
   }
 
+  /** Eleva la sesión 15 minutos para `/admin`, auditoría y purga (F7). */
+  async elevar(pin: string): Promise<string | null> {
+    const respuesta = await firstValueFrom(
+      this.http.post<{ elevada_hasta: string | null }>("/api/v1/auth/elevar", { pin }),
+    );
+    return respuesta.elevada_hasta;
+  }
+
   async enrolar(input: EnrolarInput): Promise<SesionActual> {
     const respuesta = await firstValueFrom(
       this.http.post<{ sesion: { id: string; etiqueta: string; expira_en: string } }>(
@@ -291,6 +303,48 @@ export class StockyApi {
       }
     });
     return fuente;
+  }
+
+  // -------------------------------------------------------------------------
+  // Auditoría, pendientes y operación (F7)
+  // -------------------------------------------------------------------------
+
+  /** `GET /capturas` elevado: auditoría con Top-12 por nivel y latencias. */
+  async listarCapturas(query: {
+    limit?: number;
+    decision?: string;
+    salida?: string;
+    motivo?: string;
+  }): Promise<CapturasListResponse> {
+    const params = new URLSearchParams();
+    if (query.limit) params.set("limit", String(query.limit));
+    if (query.decision) params.set("decision", query.decision);
+    if (query.salida) params.set("salida", query.salida);
+    if (query.motivo) params.set("motivo", query.motivo);
+    const suffix = params.toString();
+    return firstValueFrom(
+      this.http.get<CapturasListResponse>(`/api/v1/capturas${suffix ? `?${suffix}` : ""}`),
+    );
+  }
+
+  /** Cola de triage: capturas derivadas con antigüedad y medios retirados. */
+  async pendientes(): Promise<PendientesResponse> {
+    return firstValueFrom(
+      this.http.get<PendientesResponse>("/api/v1/capturas?pendientes=1"),
+    );
+  }
+
+  async metricasLatencia(): Promise<MetricasLatenciaResponse> {
+    return firstValueFrom(
+      this.http.get<MetricasLatenciaResponse>("/api/v1/metrics/latencies"),
+    );
+  }
+
+  /** Barrido elevado; `informe` no escribe nada. */
+  async purgar(modo: "informe" | "aplicar"): Promise<PurgaReportApi> {
+    return firstValueFrom(
+      this.http.post<PurgaReportApi>("/api/v1/maintenance/purge", { modo }),
+    );
   }
 
   /** `POST /productos` y `POST /productos/:id/skus` devuelven `faltantes`. */
