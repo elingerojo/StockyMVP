@@ -16,16 +16,17 @@
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspace @stocky/backend",
+    "start": "npm run start --workspace @stocky/backend",
     "e2e": "tsx backend/src/scripts/e2e-stub.ts",
     "db:check": "tsx backend/src/scripts/db-check.ts",
     "migrate": "tsx backend/src/scripts/migrate.ts",
     "purge": "tsx backend/src/scripts/purge.ts",
-    "worker": "tsx backend/src/worker.ts",
+    "worker": "npm run worker --workspace @stocky/backend",
     "verify:fast": "npm run typecheck && npm run test",
     "verify:full": "tsx backend/src/scripts/verify-full.ts",
     "verify:smoke": "tsx backend/src/scripts/verify-smoke.ts"
   },
-  "devDependencies": {
+  "dependencies": {
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"
   }

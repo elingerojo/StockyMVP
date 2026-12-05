@@ -74,6 +74,32 @@ aparezca en la salida. `verify:full` falla rapido si falta `DATABASE_URL`. Con l
 
 Variables por servicio en [`plans/03-operacion.md`](../plans/03-operacion.md) §5.
 
+### 4.1 Configuracion de build y arranque (Railpack)
+
+El repo se ejecuta con `tsx` sobre TypeScript: **no** hay `dist/` ni salida de
+`tsc` (`noEmit: true`). La deteccion automatica de Railpack no lo sabe y genera
+una build/arranque invalidos (`npm run build -w ...`, `node backend/dist/index.js`).
+Por eso el repo fija los comandos con config-as-code:
+
+- `railway.json` (servicio `api`):
+  - build: `npm run build`
+  - start: `npm start` (`tsx src/server.ts`)
+  - healthcheck: `GET /health`
+- `railway.worker.json` (servicio `worker`, se elige en Settings > Config-as-code):
+  - build: `npm run build`
+  - start: `npm run worker` (`tsx src/worker.ts`)
+
+Notas:
+
+- `tsx` y `typescript` viven en `dependencies`: Railway instala con
+  `NODE_ENV=production`, que omite `devDependencies`, y ambos se usan en runtime.
+- `npm run build` usa `--workspaces --if-present`; cada workspace declara su
+  propio `build` con `tsc --noEmit`.
+- Si se despliega desde otra rama/repo, estos archivos deben estar en ese
+  commit; si no, Railway vuelve a la deteccion automatica.
+- En el dashboard, si no se usa config-as-code, fijar a mano:
+  build `npm run build` y start `npm start` (api) / `npm run worker` (worker).
+
 ## 5. Cloudflare Worker
 
 - Sirve el build de `frontend` como assets.
