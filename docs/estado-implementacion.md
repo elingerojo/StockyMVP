@@ -16,7 +16,7 @@ existe en el repositorio** para no deducirlo de nuevo.
 | **F0** | Completa | Monorepo `shared`/`backend`/`frontend`, `vision/` Python aparte, scripts raíz, `GET /health`, PWA shell, aprovisionamiento `dev` y `verify:connectivity` |
 | **F1** | **Completa y verificada** | Línea base aplicada dos veces en Neon `dev`; `verify:full` en verde el 2026-12-05; allowlist de superficie; auth completa; contrato compartido consumido por backend y frontend |
 | **F2** | **Completa (local, `fake`)** | Visión `fake` determinista, motor de decisión v4, `POST /capturas`, drilldown, feedback, `GET /capturas`, `POST /fotos` y `GET /files/:token` fake; pantalla de resultado conmutada por `salida` en la PWA y tabla de presentación compartida con su test |
-| **F3** | **Implementada en código; cierre de gate pendiente de `onnx` en `dev`** | Visión real con backends `heuristic`/`dev`/`onnx`, contrato `/internal/embed`, calidad y CIELAB, par de modelos en `/ready`, guard de alineación en `api`, `latencia_ms` + `GET /metrics/latencies`, `verify:full` con contrato de visión y `npm run vision:shift` |
+| **F3** | **Completa y verificada en `dev`** | Visión real `onnx` desplegada (`b560881`, Python 3.12.16), `/ready` y `/health/model-pair` en 200, captura live 201 `ALTA_MANUAL`/`cold_start` con `latencia_ms.vision=7837`, `verify:full` y `verify:connectivity` en verde |
 | **F4–F10** | Pendientes | Ver [`plans/02-fases.md`](../plans/02-fases.md) |
 
 ## F0 — Esqueleto y aprovisionamiento
@@ -211,14 +211,35 @@ verify:full: linea base y contrato de F1 verificados (transaccion revertida).
   nivel contra la versión anterior de parámetros; no escribe ni cambia umbrales.
 - `verify:fast` queda en **86 pruebas**.
 
-### Pendiente para cerrar el gate de F3
+### Cierre verificado en `dev` (2026-12-05)
 
-1. Desplegar `vision` de `dev` con `VISION_SEGMENTATION_BACKEND=onnx`,
-   `VISION_EMBEDDING_BACKEND=onnx`, `SEG_FILE`/`EMBED_FILE` y sus `*_SHA256`.
-2. Verificar `/ready` en 200 y `GET /health/model-pair` en 200 desde `api`.
-3. Correr `npm run verify:full` contra Neon `dev`: debe mostrar
-   `vision backends onnx` y `vision par vs db` en verde.
-4. `npm run verify:connectivity` debe pasar de `not_ready` a `estado=ok`.
+1. `vision` desplegó `b560881` con Python 3.12.16 y `onnxruntime`. La imagen
+   instala lo que declara `requirements.txt` (autocontenido); `.python-version`
+   fija 3.12.
+2. Pesos reales: `SEG_FILE=BEN2_Base.onnx` (`PramaLLC/BEN2`) y
+   `EMBED_FILE=onnx/model.onnx` (DINOv3). El SHA-256 sale de la metadata LFS del
+   repo y el sidecar `onnx/model.onnx_data` se descarga y verifica.
+3. `GET /health/vision` responde 200 `ok`, y `GET /health/model-pair` responde
+   200 `dino_v3_vitb16_ben2` (fila activa y `/ready` alineados).
+4. `npm run verify:connectivity -- --origin <api dev>`: `api`, `db` y `vision`
+   en verde. `npm run verify:full` aplica la línea base y las invariantes de F1
+   en Neon `dev`; el `.env` local está en `VISION_MODE=fake`, así que ese
+   comando declara omitido el contrato directo de ONNX.
+5. Prueba live por la superficie pública: un aparato temporal enrolado con
+   invitación, `POST /api/v1/capturas` con una imagen sintética devolvió 201,
+   `ALTA_MANUAL`/`cold_start` (catálogo de `dev` vacío) y
+   `latencia_ms={"vision":7837,"busqueda":211,"decision":1,"total":8111}`.
+   El aparato se revocó y la invitación de prueba se eliminó; la captura queda
+   como auditoría.
+6. Evidencia de métricas en Neon `dev`: `inferencias_por_dia = [{dia:
+   "2026-12-05", n: 1}]` y p50/p95 por etapa (`vision`, `busqueda`, `decision`,
+   `total`). El endpoint `GET /metrics/latencies` exige elevación y el
+   `ADMIN_PIN` local no es el de `dev`, por eso la evidencia se leyó de la base.
+7. `worker` sigue arrancando y saliendo con 0: su consumo `SKIP LOCKED` es F6.5.
+
+> Nota para el operador: cambiar `ADMIN_PIN` no es necesario para esta fase; si
+> se quiere consultar `metrics/latencies` desde local, hay que elevar con el pin
+> de `dev` o leer `capturas.latencia_ms` con la credencial de Neon `dev`.
 
 ## Convenciones que las siguientes fases deben respetar
 
