@@ -335,7 +335,7 @@ Entregables:
 - Logs JSON con claves sensibles redactadas (`token`, `password`, `authorization`, `DATABASE_URL`).
 - Aviso de privacidad mínimo: qué se fotografía, dónde se guarda y cuánto se conserva.
 - Worker de Cloudflare: sirve el build y hace proxy de `/api` con pass-through de `text/event-stream`, usando `API_ORIGIN`.
-- Regla de borde `Bypass` para `/api/*` con "bypass cache on cookie", **solo si** el Worker cuelga de un dominio propio en una zona de Cloudflare. Sin zona no hay Cache Rules que crear, y la protección que ya existe es el `Cache-Control: no-store` del middleware de sesión. Llega a F9 y no a F0 por dos razones: necesita una zona, y el riesgo que evita —servir el progreso de un lote a otra sesión— nace con el SSE de F6.5.
+- Regla de borde `Bypass` para `/api/*` con "bypass cache on cookie", **solo si** el Worker cuelga de un dominio propio en una zona de Cloudflare. Por D36 el MVP se queda en `*.workers.dev`, así que hoy la comprobación es que `/api/*` llega con `Cache-Control: no-store`; la regla se crea el día que exista zona. Llega a F9 y no a F0 por dos razones: necesita una zona, y el riesgo que evita —servir el progreso de un lote a otra sesión— nace con el SSE de F6.5.
 - Runbook de despliegue de `dev` y producción (en [`03-operacion.md`](03-operacion.md)).
 
 Aceptación:

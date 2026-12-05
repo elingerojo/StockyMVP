@@ -333,6 +333,7 @@ El backend normaliza L2 el embedding antes de escribirlo.
 | D33 | ¿Dónde vive una imagen? | en un solo cuaderno, `fotos`, con dos estanterías por prefijo (`tmp/` y `catalogo/`); la copia a `catalogo/` es la graduación y el limpiador solo mira `tmp/` |
 | D34 | ¿Qué pasa con la Bandeja si el nivel no permite lotes? | no se abre; si el nivel baja con fotos dentro, se envían como capturas individuales y ninguna se descarta sola |
 | D35 | ¿De dónde se despliega? | repo privado en GitHub, rama `main`, conectada a Railway y a Cloudflare; `dev` despliega al hacer push y producción se despliega a mano desde el mismo `main`, con `verify:fast` en verde antes de subir |
+| D36 | ¿Dominio propio o `*.workers.dev`? | `*.workers.dev` en todo el MVP: sin zona no hay Cache Rules ni certificados propios que administrar, y la protección de `/api/*` es el `Cache-Control: no-store` que ya envía la sesión. Un dominio propio, si llega, entra por F9 y trae consigo la regla de borde `Bypass` |
 
 ## 8. Modelo de datos — reglas
 

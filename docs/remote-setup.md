@@ -23,7 +23,17 @@ y prohibe `Domain`, asi que un navegador solo persiste la cookie sobre HTTPS en
 `dev`/produccion. En local el frontend y `api` usan puertos distintos, por eso
 el API acepta una allowlist exacta con credenciales (`CORS_ORIGIN`).
 
-## 2. Neon `dev` (siguiente paso inmediato)
+## 2. Neon: rama `dev` migrada, rama de produccion pendiente
+
+Estado: la rama `dev` **ya tiene las tablas**, con la linea base aplicada. La rama
+de produccion sigue **sin migrar** y se migra cuando convenga, siempre **antes**
+de su primer despliegue: desplegar `api` de produccion contra una base virgen
+responde `503` en `/health/db` y falla en el primer uso real. La linea base es
+idempotente, asi que migrar produccion es el mismo `npm run migrate` con su
+`DATABASE_URL`.
+
+Los pasos de abajo quedan como referencia para una rama nueva (la de produccion o
+un clon local).
 
 Forma recomendada para no exponer el secreto: crea un `.env` en la raiz con una
 sola linea. El `.env` esta git-ignored y los scripts lo cargan con
@@ -316,14 +326,25 @@ responde `Cache-Control: no-store`, y se comprobo en vivo (`curl -D -` contra
 
 ## 7. Estado actual
 
-`GitHub`, `Railway`, `Cloudflare` y el frontend **no** estan configurados aun, por
-lo que F0 no cumple sus criterios 6–7 (aprovisionamiento y `git remote`). Esos
-criterios se cierran cuando existan esos servicios; nada de lo anterior bloquea
-`verify:fast`.
+F0 esta **cerrado**: sus siete criterios de aceptacion estan en verde.
 
-## 8. Handoff sugerido
+| Pieza | Estado |
+|---|---|
+| GitHub | repo privado, rama `main`; un push despliega `dev` |
+| Railway | entorno unico `dev` con `@stocky/backend`, `@stocky/vision` y `@stocky/worker`; IaC aplicado e idempotente |
+| Cloudflare | Worker en `stocky.elingerojo.workers.dev` (D36), desplegado por Workers Builds desde GitHub |
+| Neon `dev` | linea base aplicada: las tablas existen |
+| Neon produccion | **sin migrar**; se migra antes de su primer despliegue |
 
-1. Entrega de `DATABASE_URL` de Neon `dev` → `npm run migrate` + `npm run verify:full`.
-2. Crear repo privado GitHub y subir `main`.
-3. Aprovisionar Railway (`api`, `worker`, `vision`) y Cloudflare.
-4. Continuar con F3 (vision real) y F4 (alta, fotos, R2).
+Que `dev` tiene esquema no es una suposicion: `GET /health/model-pair` responde
+`misaligned`, y eso solo ocurre si la consulta a `modelos_vision` corrio, o sea si
+la tabla existe. Una base virgen devolveria `error`, no `misaligned`.
+
+## 8. Siguiente paso: F1
+
+F1 empieza comprobando que el esquema aplicado **es** el de
+[`01-esquema-ddl.md`](../plans/01-esquema-ddl.md) y no meramente "unas tablas":
+`npm run db:check` para ver nombres y extensiones, `npm run migrate` (idempotente,
+no duplica) y `npm run verify:full` como gate. Tener tablas de una etapa anterior
+no equivale a tener esta linea base, y F1 se apoya en detalles que solo estan en
+ella (`halfvec(768)`, HNSW `halfvec_ip_ops`, `stock_sku`).
