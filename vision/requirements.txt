@@ -1,9 +1,6 @@
-# Runtime del servicio de vision (Python 3.12 + FastAPI).
-# Los pesos de BEN2 y DINOv3 no se instalan como paquetes: se descargan
-# verificados por checksum desde F3 (ver plans/03-operacion.md y
-# vision/requirements-models.txt).
-fastapi>=0.115,<1
-uvicorn[standard]>=0.32,<1
-python-multipart>=0.0.9,<1
-numpy>=1.26,<3
-pillow>=10.4,<12
+# Runtime de despliegue del servicio de vision.
+# Railpack detecta este archivo e instala todo, incluido onnxruntime: la imagen
+# de `dev` y produccion debe poder cargar BEN2 y DINOv3.
+# Para el ambiente local delgado usar requirements-dev.txt, que omite modelos.
+-r requirements-runtime.txt
+-r requirements-models.txt

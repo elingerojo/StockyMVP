@@ -1,3 +1,6 @@
--r requirements.txt
+# Ambiente local delgado: API, backends heuristic/dev y pruebas.
+# NO incluye onnxruntime ni huggingface_hub; para probar onnx en local:
+#   pip install -r requirements-models.txt
+-r requirements-runtime.txt
 pytest>=8.3,<9
 httpx>=0.28,<1

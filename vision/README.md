@@ -68,10 +68,15 @@ compara ese par con la fila activa de `modelos_vision` en
 `GET /health/model-pair` y rechaza la captura con 503 antes de inferir si no
 coinciden (I12).
 
-## Pesos
+## Pesos y dependencias
 
-`requirements.txt` instala solo lo necesario para `heuristic`/`dev`.
-`requirements-models.txt` agrega `onnxruntime` y `huggingface_hub`.
+- `requirements-runtime.txt`: FastAPI, Uvicorn, multipart, numpy y Pillow.
+- `requirements-models.txt`: `onnxruntime` y `huggingface_hub`.
+- `requirements.txt` (el que instala Railway): runtime + modelos, para que la
+  imagen de `dev`/producción pueda cargar BEN2 y DINOv3.
+- `requirements-dev.txt` (ambiente local delgado): solo runtime + pytest; no
+  instala `onnxruntime`. Para probar `onnx` en local, instalar además
+  `requirements-models.txt`.
 
 `weights.py` resuelve cada peso en este orden: archivo local (`SEG_FILE` /
 `EMBED_FILE`), descarga directa (`SEG_URL` / `EMBED_URL`) o `huggingface_hub`

@@ -1,0 +1,7 @@
+# Runtime comun a todos los backends (heuristic/dev/onnx).
+# El ambiente local delgado instala este archivo via requirements-dev.txt.
+fastapi>=0.115,<1
+uvicorn[standard]>=0.32,<1
+python-multipart>=0.0.9,<1
+numpy>=1.26,<3
+pillow>=10.4,<12

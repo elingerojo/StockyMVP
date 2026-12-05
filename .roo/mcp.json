@@ -36,7 +36,9 @@
 				"fetch-docs",
 				"search-docs",
 				"describe-service",
-				"get-service-metrics"
+				"get-service-metrics",
+				"list-dashboard-items",
+				"whoami"
 			],
 			"disabledTools": [
 				"list-workspaces",

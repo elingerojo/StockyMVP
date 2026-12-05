@@ -1,6 +1,5 @@
-# Backend `onnx` (F3 en adelante). Se instala aparte para que el ambiente local
-# delgado (backends `heuristic`/`dev`) no arrastre ~200 MB de runtime.
-#   pip install -r requirements-models.txt
--r requirements.txt
+# Backend `onnx` (F3 en adelante).
+# Railway instala este archivo porque requirements.txt lo incluye; el ambiente
+# local delgado no lo necesita para correr heuristic/dev.
 onnxruntime>=1.19,<2
 huggingface_hub>=0.26,<1
