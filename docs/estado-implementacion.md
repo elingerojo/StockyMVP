@@ -765,6 +765,12 @@ orquesta [`scripts/e2e-dev.mjs`](../scripts/e2e-dev.mjs).
   [`.railway/railway.ts`](../.railway/railway.ts) como `preserve()` o
   referencias al backend. Los valores de cada ambiente se cargan en el panel de
   Railway; no se versiona ningún secreto de lectura.
+- Verificación en `dev`: el error real de la API llegó como issue con
+  `environment=dev`, `service=api`, `request_id` y `release`; la sonda temporal
+  se retiró. En la PWA, `error` y `unhandledrejection` llegaron con
+  `service=web` y `environment=dev`. El reporter del navegador usa autenticación
+  por query string y `text/plain` para evitar el preflight CORS de
+  `x-sentry-auth`.
 - `npm run verify:smoke` sigue siendo comprobación de despliegue.
 
 ## Convenciones que las siguientes fases deben respetar

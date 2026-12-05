@@ -272,6 +272,14 @@ puede vivir en el HTML de la PWA. El DSN real no se versiona en `.env*`.
 La verificación local de F9 deja un error real en Sentry con `request_id`,
 `service` y `environment`; una prueba de transporte sin esos tags no cuenta.
 
+Verificación en `dev` (2026-12-05): un error real lanzado por la API a través del
+Worker llegó como issue de Sentry con `environment=dev`, `service=api`,
+`request_id` y `release`; la sonda temporal se retiró después. En la PWA, un
+`ErrorEvent` y un `unhandledrejection` de la consola del navegador llegaron con
+`environment=dev` y `service=web`. El reporter del navegador autentica por query
+string y envía `text/plain;charset=UTF-8` para no disparar el preflight CORS que
+`x-sentry-auth` provocaba.
+
 ## 5. Cloudflare Worker
 
 Configuracion: [`wrangler.jsonc`](../wrangler.jsonc) y
