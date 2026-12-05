@@ -17,7 +17,8 @@ existe en el repositorio** para no deducirlo de nuevo.
 | **F1** | **Completa y verificada** | Línea base aplicada dos veces en Neon `dev`; `verify:full` en verde el 2026-12-05; allowlist de superficie; auth completa; contrato compartido consumido por backend y frontend |
 | **F2** | **Completa (local, `fake`)** | Visión `fake` determinista, motor de decisión v4, `POST /capturas`, drilldown, feedback, `GET /capturas`, `POST /fotos` y `GET /files/:token` fake; pantalla de resultado conmutada por `salida` en la PWA y tabla de presentación compartida con su test |
 | **F3** | **Completa y verificada en `dev`** | Visión real `onnx` desplegada (`b560881`, Python 3.12.16), `/ready` y `/health/model-pair` en 200, captura live 201 `ALTA_MANUAL`/`cold_start` con `latencia_ms.vision=7837`, `verify:full` y `verify:connectivity` en verde |
-| **F4–F10** | Pendientes | Ver [`plans/02-fases.md`](../plans/02-fases.md) |
+| **F4** | **Completa (local, `fake`)** | `ObjectStorage` fake/live R2 con estanterías `tmp/` y `catalogo/`, `POST /fotos` con token opaco y EXIF eliminado, alta transaccional con `faltantes`, medoid de `skus.color_lab`, variante y promoción, catálogos operativos, `PATCH /skus/:id` de borrador y pantalla de alta por pasos |
+| **F5–F10** | Pendientes | Ver [`plans/02-fases.md`](../plans/02-fases.md) |
 
 ## F0 — Esqueleto y aprovisionamiento
 
@@ -240,6 +241,56 @@ verify:full: linea base y contrato de F1 verificados (transaccion revertida).
 > Nota para el operador: cambiar `ADMIN_PIN` no es necesario para esta fase; si
 > se quiere consultar `metrics/latencies` desde local, hay que elevar con el pin
 > de `dev` o leer `capturas.latencia_ms` con la credencial de Neon `dev`.
+
+## F4 — Alta, fotos y almacenamiento (cerrada en local)
+
+### Lo agregado
+
+- `backend/src/storage/`: `ObjectStorage` con `FakeObjectStorage` (mapa en
+  memoria) y `R2ObjectStorage` (S3 compatible, firma SigV4 sin SDK). Claves con
+  fecha bajo cada estantería: `(dev/)?tmp/AAAA/MM/DD/<uuid>` y
+  `(dev/)?catalogo/AAAA/MM/DD/<uuid>`. `R2_MODE=live` exige endpoint, bucket y
+  claves; faltar credenciales es error de configuración.
+- `backend/src/routes/fotos.ts`: `POST /fotos` escribe una fila `fotos` con
+  `permanente = false` bajo `tmp/` y devuelve `foto_id` + url. El token de
+  `GET /files/:token` es un HMAC opaco (no expone `fotos.id` ni la clave) y la
+  ruta solo se monta con `R2_MODE=fake`. Los metadatos EXIF/XMP/IPTC se
+  eliminan antes de guardar (`backend/src/media/metadata.ts`).
+- `backend/src/repos/catalog-pg.ts` y `catalog-fake.ts`: alta transaccional de
+  `productos` + primer `skus`, variantes y `patchSku`. Cada foto del alta crea
+  una referencia de nivel SKU con el `modelo_vision_id` activo, se gradúa a
+  `catalogo/` y `skus.color_lab` se recalcula como medoid de las referencias
+  activas en la misma transacción.
+- `backend/src/routes/productos.ts`: `POST /productos`, `POST /productos/:id/skus`,
+  `POST /skus`, `POST /skus/:id/promover` y `PATCH /skus/:id` (elevado, solo
+  completa borradores; identidad con `422 IDENTITY_IMMUTABLE`).
+- `backend/src/routes/catalogos.ts`: `GET/POST /categorias`,
+  `GET/POST /ubicaciones`, `GET/POST /unidades` (altas de unidad elevadas).
+- `shared/src/schemas.ts` y `types.ts`: `categoria_nombre`,
+  `ubicacion_nombres`, `skuPatchSchema`, `CatalogWriteResult` y
+  `FotoUploadResponse`; `computeFaltantes` es la misma función del alta y de la
+  promoción.
+- `frontend/src/app/alta.component.ts`: alta en dos pasos (fotos y datos), con
+  `faltantes` visibles y guardado incompleto. `ResultadoComponent` emite `alta`
+  para alta nueva o `Crear variante`; `AppComponent` monta el formulario.
+
+### Reglas que quedan fijas
+
+- Una foto nueva siempre nace en `tmp/` con `permanente = false`; la graduación
+  copia el objeto y actualiza la misma fila a `permanente = true`.
+- `skus.color_lab` nunca se teclea: es el medoid de las referencias activas y
+  se recalcula al crear o desactivar una referencia.
+- Sin `faltantes` vacío no hay promoción (`422 FALTANTES_PENDIENTES`); un SKU
+  completo bajo un padre `BORRADOR` espera a que se promueva el padre.
+- Un fallo del almacenamiento no deja fila de `fotos`; un fallo de la
+  transacción retira las copias a `catalogo/` hechas para ese alta.
+
+### Resultado del gate
+
+`npm run verify:fast` queda en **103 pruebas** y typecheck en los tres
+workspaces. `verify:full` agrega dos comprobaciones de F4: el `CHECK` que
+rechaza una foto `permanente` bajo `tmp/` y, con `R2_MODE=live`, una escritura
+real bajo `dev/` con copia y borrado.
 
 ## Convenciones que las siguientes fases deben respetar
 
