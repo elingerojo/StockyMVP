@@ -1,5 +1,6 @@
 import type { Pool } from 'pg';
 import type { AppConfig } from './config';
+import type { SentryReporter } from './observability/sentry';
 import type { SessionStore } from './auth/types';
 import type { ExperienceService } from './experience';
 import type { AutoguardadoRepository } from './repos/autoguardado';
@@ -35,4 +36,6 @@ export interface AppDeps {
   /** F6.5: cola de servidor y fan-out de progreso para SSE. */
   lotes: LoteRepository;
   loteEvents: LoteEvents;
+  /** F9: reporter opcional; sin DSN el app crea uno apagado. */
+  sentry?: SentryReporter;
 }

@@ -23,16 +23,18 @@ from __future__ import annotations
 import logging
 import os
 import threading
+import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
 from anyio import to_thread
-from fastapi import FastAPI, File, UploadFile
+from fastapi import FastAPI, File, Request, UploadFile
 from fastapi.responses import JSONResponse
 
 from .config import Settings, load_settings
 from .embedding import DevEmbedder, HeuristicEmbedder, OnnxEmbedder
+from .observability import capture_exception, configure_logging
 from .pipeline import AnalysisResult, ImageInvalid, analyze_bytes
 from .segmentation import HeuristicSegmenter, OnnxSegmenter
 from .weights import WeightsError, ensure_weight
@@ -158,6 +160,8 @@ def _validar_backends(settings: Settings) -> str | None:
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """Carga los modelos una sola vez, al arrancar, y los libera al salir."""
+    # F9: desde el arranque los logs son JSON y Sentry queda listo si hay DSN.
+    configure_logging()
     settings = load_settings()
 
     # Guarda de borde (00-referencia §3): el servicio no debe tener hostname
@@ -208,6 +212,33 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="Stocky vision", version="3.0.0", lifespan=lifespan)
 
 
+@app.middleware("http")
+async def observabilidad(request: Request, call_next: Any) -> Any:
+    """F9: `request_id` en la respuesta y captura de errores no manejados.
+
+    `api` manda `x-request-id`; si no viene, se genera uno. El pixel y el
+    vector nunca se registran: `capture_exception` solo recibe la excepcion.
+    """
+    request_id = request.headers.get("x-request-id") or str(uuid.uuid4())
+    request.state.request_id = request_id
+    try:
+        response = await call_next(request)
+    except Exception as error:  # noqa: BLE001 - frontera unica de observabilidad
+        logger.exception("vision: error no manejado")
+        capture_exception(
+            error,
+            request_id=request_id,
+            route=f"{request.method} {request.url.path}",
+        )
+        response = JSONResponse(
+            status_code=500,
+            content={"error": "VISION_ERROR", "request_id": request_id},
+        )
+    response.headers["x-request-id"] = request_id
+    response.headers["cache-control"] = "no-store"
+    return response
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
     """Salud del proceso. Responde 200 aunque la inferencia este cerrada.
@@ -254,7 +285,7 @@ def _embed_sync(raw: bytes, settings: Settings) -> AnalysisResult:
 
 
 @app.post("/internal/embed")
-async def embed(photo: UploadFile = File(...)) -> JSONResponse:
+async def embed(request: Request, photo: UploadFile = File(...)) -> JSONResponse:
     """Segmentacion + embedding 768d + firma CIELAB.
 
     Solo para `api` y `worker` por la red privada. Si el servicio tiene dominio
@@ -289,6 +320,11 @@ async def embed(photo: UploadFile = File(...)) -> JSONResponse:
         )
     except Exception as error:  # nunca se registra el pixel ni el vector
         logger.error("vision: fallo al embeber (%s)", type(error).__name__)
+        capture_exception(
+            error,
+            request_id=getattr(request.state, "request_id", None),
+            route="POST /internal/embed",
+        )
         return JSONResponse(status_code=500, content={"error": "VISION_ERROR"})
 
     return JSONResponse(

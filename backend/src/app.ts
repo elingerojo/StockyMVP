@@ -3,6 +3,10 @@ import { ZodError } from 'zod';
 import type { AppDeps } from './deps';
 import { isApiError } from './errors';
 import { corsMiddleware, requestIdMiddleware, sessionMiddleware } from './auth/middleware';
+import { createRateLimiter } from './middleware/rate-limit';
+import { logJson } from './observability/logger';
+import { createSentry } from './observability/sentry';
+import { errorDesdeSqlState } from './observability/sqlstate';
 import { surfaceMiddleware } from './auth/surface';
 import { authRouter } from './routes/auth';
 import { healthRouter } from './routes/health';
@@ -21,10 +25,18 @@ import { httpLatencyMiddleware } from './metrics/http-latency';
 export function createApp(deps: AppDeps): Express {
   const app = express();
   app.disable('x-powered-by');
+  const sentry = deps.sentry ?? createSentry(deps.config);
 
   app.use(requestIdMiddleware());
   // F7: latencia por ruta HTTP para `GET /metrics/latencies`.
   app.use(httpLatencyMiddleware());
+  // F9: rate limit por IP antes de tocar la sesión.
+  app.use(
+    createRateLimiter({
+      windowMs: deps.config.rateLimitWindowMs,
+      max: deps.config.rateLimitMax,
+    }).middleware(),
+  );
   app.use(corsMiddleware(deps.config.corsOrigins));
   app.use(express.json({ limit: '1mb' }));
   app.use(sessionMiddleware(deps.sessionStore, deps.config));
@@ -70,11 +82,36 @@ export function createApp(deps: AppDeps): Express {
       res.status(422).json({ code: 'VALIDACION', request_id: req.request_id, issues: error.issues });
       return;
     }
-    // Never log tokens, images or vectors.
-    console.error(
-      `[${req.request_id}] unhandled error`,
-      error instanceof Error ? error.message : 'unknown',
-    );
+    // F9: SQLSTATE se traduce a un code estable antes de caer en 500.
+    const sqlError = errorDesdeSqlState(error);
+    if (sqlError) {
+      logJson('warn', 'sqlstate', {
+        request_id: req.request_id,
+        method: req.method,
+        path: req.path,
+        code: sqlError.code,
+      });
+      res.status(sqlError.status).json({
+        code: sqlError.code,
+        request_id: req.request_id,
+        ...(sqlError.details !== undefined ? { details: sqlError.details } : {}),
+      });
+      return;
+    }
+    // Nunca se registra un token, una imagen ni un vector: `logJson` redacta.
+    logJson('error', 'unhandled_error', {
+      request_id: req.request_id,
+      method: req.method,
+      path: req.path,
+      error,
+    });
+    sentry.captureException(error, {
+      request_id: req.request_id,
+      route: `${req.method} ${req.path}`,
+      method: req.method,
+      status: 500,
+      extra: { error },
+    });
     res.status(500).json({ code: 'ERROR_INTERNO', request_id: req.request_id });
   });
 

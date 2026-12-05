@@ -40,6 +40,15 @@ export interface AppConfig {
   /** Timeout por intento contra `/internal/embed`; cubre el despertar de vision. */
   visionTimeoutMs: number;
   presetSessionHeader: string;
+  /** F9: ventana y tope por IP del rate limit (03 §5). */
+  rateLimitWindowMs: number;
+  rateLimitMax: number;
+  /** F9: Sentry es opcional; sin DSN no se inicializa (02 F9). */
+  sentryDsn: string | null;
+  sentryEnvironment: string;
+  sentryService: string;
+  /** Commit desplegado, si la plataforma lo expone (Railway). */
+  sentryRelease: string | null;
 }
 
 function readInt(value: string | undefined, fallback: number): number {
@@ -110,5 +119,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     visionUrl: env.VISION_URL && env.VISION_URL.trim() !== '' ? env.VISION_URL : null,
     visionTimeoutMs: readInt(env.VISION_TIMEOUT_MS, 30_000),
     presetSessionHeader: env.PRESET_SESSION_HEADER ?? 'x-session-id',
+    rateLimitWindowMs: readInt(env.RATE_LIMIT_WINDOW_MS, 60_000),
+    rateLimitMax: readInt(env.RATE_LIMIT_MAX, 300),
+    sentryDsn: readText(env.SENTRY_DSN),
+    sentryEnvironment: readText(env.SENTRY_ENVIRONMENT) ?? (env.NODE_ENV ?? 'development'),
+    sentryService: readText(env.SENTRY_SERVICE) ?? 'api',
+    sentryRelease: readText(env.RAILWAY_GIT_COMMIT_SHA)?.slice(0, 7) ?? null,
   };
 }

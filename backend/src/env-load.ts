@@ -18,9 +18,19 @@ export function loadDotEnv(): void {
   }
 }
 
-/** Strip connection URLs and passwords from anything we might log. */
+/**
+ * Strip connection URLs and credentials from anything we might log. Cubre las
+ * formas que dejan un error de driver, una cabecera o un SDK:
+ * `postgresql://…`, `password=…`, `token: "…"`, `Bearer …`.
+ */
 export function redactSecrets(text: string): string {
   return text
     .replace(/postgres(?:ql)?:\/\/[^\s"']+/gi, 'postgresql://[REDACTED]')
-    .replace(/(password|pwd)=([^\s;&"']+)/gi, '$1=[REDACTED]');
+    // Bearer primero: si el par clave/valor se procesara antes, se llevaría
+    // solo la palabra "Bearer" y dejaría el token visible.
+    .replace(/bearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [REDACTED]')
+    .replace(
+      /(password|pwd|token|secret|authorization|api[_-]?key|admin[_-]?pin)\s*[=:]\s*("[^"]*"|'[^']*'|[^\s;&"',}]+)/gi,
+      '$1=[REDACTED]',
+    );
 }

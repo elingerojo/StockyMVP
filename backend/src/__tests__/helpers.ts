@@ -37,6 +37,10 @@ export function testConfig(overrides: Record<string, string> = {}): AppConfig {
     INVITACION_TTL_HORAS: '72',
     CORS_ORIGIN: 'http://localhost:4200',
     LOTE_MAX_ITEMS: '5',
+    // Sin tope efectivo en pruebas: cada test decide si quiere provocar un 429.
+    RATE_LIMIT_MAX: '100000',
+    RATE_LIMIT_WINDOW_MS: '60000',
+    SENTRY_DSN: '',
     ...overrides,
   };
   return loadConfig(env as unknown as NodeJS.ProcessEnv);

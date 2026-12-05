@@ -4,6 +4,7 @@ import { StockyApi, esFalloDeRed, mensajeDeError, type SesionActual } from "./ap
 import { AdminComponent } from "./admin.component";
 import { AltaComponent } from "./alta.component";
 import { AuditoriaComponent } from "./auditoria.component";
+import { AvisoPrivacidadComponent } from "./aviso-privacidad.component";
 import { BorradoresComponent } from "./borradores.component";
 import { BandejaComponent } from "./bandeja.component";
 import { ColaComponent } from "./cola.component";
@@ -35,6 +36,7 @@ type ApiEstado = "sin-probar" | "ok" | "error";
     AuditoriaComponent,
     BorradoresComponent,
     AdminComponent,
+    AvisoPrivacidadComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -304,6 +306,17 @@ type ApiEstado = "sin-probar" | "ok" | "error";
           </button>
         </section>
       }
+
+      @if (avisoPrivacidadAbierto()) {
+        <app-aviso-privacidad (cerrar)="avisoPrivacidadAbierto.set(false)" />
+      }
+      <button
+        type="button"
+        (click)="avisoPrivacidadAbierto.set(true)"
+        class="mt-auto text-center text-[11px] text-slate-500 underline-offset-2 hover:text-slate-300 hover:underline"
+      >
+        Aviso de privacidad
+      </button>
     </main>
   `,
 })
@@ -333,6 +346,7 @@ export class AppComponent {
   protected readonly altaAbierta = signal(false);
   protected readonly auditoriaAbierta = signal(false);
   protected readonly borradoresAbiertos = signal(false);
+  protected readonly avisoPrivacidadAbierto = signal(false);
   /** `/admin` abre el shell de administración también por URL. */
   protected readonly adminAbierto = signal(
     typeof window !== "undefined" && window.location.pathname.startsWith("/admin"),

@@ -155,6 +155,8 @@ cuando F3 cargue los pesos, si el arranque en frío deja de caber en 30 s.
 | `CAPTURA_RETENCION_DIAS` | 30 | 30 | 30 |
 | `SENTRY_DSN` | opcional | proyecto único | proyecto único |
 | `SENTRY_ENVIRONMENT` | `local` | `dev` | `production` |
+| `SENTRY_SERVICE` | `api` | `api` / `worker` | `api` / `worker` |
+| `LOG_LEVEL` | `INFO` | `INFO` | `INFO` |
 
 Los umbrales de decisión **no** son variables de entorno: viven en `backend/src/decision/parameters.ts` con `version: 4`.
 
@@ -214,7 +216,10 @@ Los umbrales de decisión **no** son variables de entorno: viven en `backend/src
 4. Desplegar `api` con `VISION_MODE=live`, `R2_MODE=live`, `AUTH_MODE=sesion`, `SENTRY_DSN` y `CORS_ORIGIN`.
 5. Desplegar `worker` con `npm run worker`, `WORKER_CONCURRENCY=1` y `WORKER_LEASE_SEG`.
 6. Desplegar el Worker de Cloudflare con `API_ORIGIN` al `api` de producción y pass-through SSE.
-7. Ejecutar `npm run verify:smoke` (solo lectura).
+7. Ejecutar `npm run verify:smoke` (solo lectura). Además de la salud, comprueba
+   que `/api/v1/auth/sesion` sin cookie responde `401` con `Cache-Control:
+   no-store` y `request_id`; sin dominio propio esa cabecera es la protección de
+   `/api/*` (D36).
 
 ### 8.3 Pérdida de datos
 

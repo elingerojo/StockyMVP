@@ -1,7 +1,7 @@
 /**
- * Worker de borde (F0): sirve el build del frontend y hace de proxy del API.
+ * Worker de borde: sirve el build del frontend y hace de proxy del API.
  *
- * Referencia: `plans/00-referencia.md` §4 y §5, `plans/03-operacion.md` §4.
+ * Referencia: `plans/00-referencia.md` §4 y §5, `plans/03-operacion.md` §4 y §5.1.
  *
  * Reglas que este archivo hace cumplir:
  * 1. Un solo origen: la PWA y `/api` comparten host, asi que la cookie
@@ -9,6 +9,9 @@
  * 2. Pass-through de `text/event-stream`: la respuesta del API se devuelve tal
  *    cual, sin bufferizar, para que el progreso por SSE llegue vivo.
  * 3. No se reescriben `Set-Cookie` ni cabeceras de autenticacion.
+ * 4. F9: `/api/*` nunca se cachea. Con dominio propio la zona aplica la Cache
+ *    Rule `Bypass` con "bypass cache on cookie"; en `*.workers.dev` no hay zona
+ *    (D36) y la proteccion es el `Cache-Control: no-store` que pone el API.
  */
 
 interface AssetsBinding {
@@ -46,15 +49,22 @@ export default {
       const respuesta = await fetch(haciaApi, { redirect: "manual" });
       // Se devuelve la respuesta del API sin reconstruir el cuerpo: asi
       // `text/event-stream` sigue en streaming y `Set-Cookie` pasa intacto.
+      // El `Cache-Control: no-store` de `/api/*` llega del API (03 §5.1).
       return respuesta;
     } catch {
+      const requestId = crypto.randomUUID();
       return new Response(
-        JSON.stringify({ code: "API_NO_DISPONIBLE", message: "El API no responde" }),
+        JSON.stringify({
+          code: "API_NO_DISPONIBLE",
+          message: "El API no responde",
+          request_id: requestId,
+        }),
         {
           status: 502,
           headers: {
             "content-type": "application/json; charset=utf-8",
             "cache-control": "no-store",
+            "x-request-id": requestId,
           },
         },
       );

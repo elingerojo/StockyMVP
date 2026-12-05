@@ -12,6 +12,14 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
+// F9: el servicio de vision tambien lee SENTRY_DSN/SENTRY_ENVIRONMENT. Node 24
+// puede cargar el `.env` local sin dependencias; el archivo esta git-ignored.
+try {
+  process.loadEnvFile(join(process.cwd(), ".env"));
+} catch {
+  // sin `.env` manda el ambiente del proceso
+}
+
 const comando = process.argv[2];
 if (comando !== "dev" && comando !== "test") {
   console.error("Uso: node scripts/vision.mjs dev|test [args extra]");

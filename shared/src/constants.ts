@@ -148,6 +148,7 @@ export type FaltanteKey = (typeof FALTANTES_KEYS)[number];
 /** Stable error codes for the API envelope. */
 export const API_ERROR_CODES = {
   NO_AUTENTICADO: 401,
+  DEMASIADAS_PETICIONES: 429,
   CREDENCIAL_INVALIDA: 401,
   INVITACION_INVALIDA: 401,
   INVITACION_CONSUMIDA: 401,

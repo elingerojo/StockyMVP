@@ -7,6 +7,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#111827" />
     <meta name="description" content="PWA de identificacion de inventario visual" />
+    <!-- F9: Sentry del navegador. El DSN es una clave pública de escritura; sin
+         DSN el reporter no se inicializa. `local` en localhost se resuelve en
+         observability.ts; el despliegue actual es `dev`. Cambiar a `production`
+         el día que exista ese despliegue. -->
+    <meta
+      name="sentry-dsn"
+      content="https://c81a58a57ac6e4528d9fdf6a4ea09904@o4512550832701440.ingest.us.sentry.io/4512550849544192"
+    />
+    <meta name="sentry-environment" content="dev" />
   </head>
   <body class="min-h-dvh bg-slate-950 text-slate-100 antialiased">
     <app-root></app-root>

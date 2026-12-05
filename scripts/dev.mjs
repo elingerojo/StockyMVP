@@ -8,6 +8,19 @@
 
 import { spawn } from "node:child_process";
 
+// F9: el `.env` de la raiz alimenta a la API y al worker en `npm run dev`.
+// Node 24 lo carga sin dependencias; el archivo esta git-ignored.
+try {
+  process.loadEnvFile(".env");
+} catch {
+  // sin `.env` manda el ambiente del proceso
+}
+try {
+  process.loadEnvFile(".env.local");
+} catch {
+  // opcional
+}
+
 const isWindows = process.platform === "win32";
 const npm = isWindows ? "npm.cmd" : "npm";
 

@@ -254,6 +254,24 @@ OK   db (Neon)          200 estado=ok
 OK   vision (privada)   enlace=ok estado=not_ready (esperado hasta F3: sin pesos)
 ```
 
+### 4.4 Sentry (F9)
+
+Un solo proyecto (`stocky-mvp`) y un solo DSN para `api`, `worker`, `vision` y
+la PWA; el tag `service` distingue el origen. Sin `SENTRY_DSN` los cuatro
+reporteros quedan apagados y no abren conexiones.
+
+| Servicio | Variables |
+| --- | --- |
+| `@stocky/backend` | `SENTRY_DSN`, `SENTRY_ENVIRONMENT=dev`, `SENTRY_SERVICE=api` |
+| `@stocky/worker` | mismas variables; el codigo cambia el tag a `worker` |
+| `@stocky/vision` | mismo DSN y ambiente; el tag por defecto es `vision` |
+| Cloudflare (PWA) | DSN en `<meta name="sentry-dsn">` de `frontend/src/index.html`; `sentry-environment=dev` en el repo y `local` cuando el hostname es localhost |
+
+`SENTRY_DSN` es una clave **pública de escritura**, no un secreto de lectura:
+puede vivir en el HTML de la PWA. El DSN real no se versiona en `.env*`.
+La verificación local de F9 deja un error real en Sentry con `request_id`,
+`service` y `environment`; una prueba de transporte sin esos tags no cuenta.
+
 ## 5. Cloudflare Worker
 
 Configuracion: [`wrangler.jsonc`](../wrangler.jsonc) y

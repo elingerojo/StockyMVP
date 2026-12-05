@@ -67,6 +67,10 @@ export default defineRailway(() => {
       DB_MODE: preserve(),
       NODE_ENV: preserve(),
       PORT: preserve(),
+      // F9: un solo DSN para api, worker y vision (D2). Valores en el panel.
+      SENTRY_DSN: preserve(),
+      SENTRY_ENVIRONMENT: preserve(),
+      SENTRY_SERVICE: preserve(),
       R2_ACCESS_KEY_ID: preserve(),
       R2_BUCKET: preserve(),
       R2_ENDPOINT: preserve(),
@@ -121,6 +125,9 @@ export default defineRailway(() => {
       EMBED_FILE: preserve(),
       EMBED_REPO: preserve(),
       PORT: preserve(),
+      // F9: comparte el proyecto Sentry; el tag `service` es `vision`.
+      SENTRY_DSN: backend.env.SENTRY_DSN,
+      SENTRY_ENVIRONMENT: backend.env.SENTRY_ENVIRONMENT,
       SEG_FILE: preserve(),
       SEG_REPO: preserve(),
       VISION_EMBEDDING_BACKEND: preserve(),
@@ -173,6 +180,10 @@ export default defineRailway(() => {
       DATABASE_URL: backend.env.DATABASE_URL,
       DB_MODE: backend.env.DB_MODE,
       NODE_ENV: backend.env.NODE_ENV,
+      // F9: mismo DSN y ambiente; el codigo cambia el tag a `worker`.
+      SENTRY_DSN: backend.env.SENTRY_DSN,
+      SENTRY_ENVIRONMENT: backend.env.SENTRY_ENVIRONMENT,
+      SENTRY_SERVICE: backend.env.SENTRY_SERVICE,
       R2_ACCESS_KEY_ID: backend.env.R2_ACCESS_KEY_ID,
       R2_BUCKET: backend.env.R2_BUCKET,
       R2_ENDPOINT: backend.env.R2_ENDPOINT,

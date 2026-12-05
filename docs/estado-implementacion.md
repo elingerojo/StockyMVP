@@ -23,7 +23,8 @@ existe en el repositorio** para no deducirlo de nuevo.
 | **F6.5** | **Completa (local y `fake`)** | `POST /lotes` 202 idempotente, cola `lotes`/`lote_items` con `SKIP LOCKED` en Pg y espejo en memoria, procesador de capturas y de efectos D13, worker con lease/reintentos, SSE con `pg_notify` y respaldo `GET /lotes/:id`, Bandeja que envía por lote y cola de revisión angular |
 | **F7** | **Completa y verificada en `dev`** | Auditoría con Top-12 por nivel y pendientes de triage, `GET /metrics/latencies` con p50/p95 por ruta, barrido de ciclo de vida, lotes y `tmp/`, purga de huérfanos por prefijo, `POST /maintenance/purge`, `npm run purge -- --informe` y pantalla de auditoría |
 | **F8** | **Completa (local, `fake`)** | Nivel persistente en `configuracion`, preset por `x-session-id`, actividad y promoción P1, `GET/PUT /experience`, `/experience/preset`, `/experience/history`, `/experience/activity`, `autoguardados` CRUD, borradores con promover/archivar/completar y shell `/admin` con nivel, historial, catálogo, inventario, pendientes y aparatos |
-| **F9–F10** | Pendientes | Ver [`plans/02-fases.md`](../plans/02-fases.md) |
+| **F9** | **Completa (local y código)** | `code` + `request_id` en toda la cadena, SQLSTATE traducido, CORS exacto, rate limit por IP con `Retry-After`, logs JSON con redacción, Sentry sin SDK en `api`/`web`/`vision` con tags y scrubbing, aviso de privacidad, Worker con pass-through y `verify:smoke` de `no-store` |
+| **F10** | Pendiente | Ver [`plans/02-fases.md`](../plans/02-fases.md) |
 
 ## F0 — Esqueleto y aprovisionamiento
 
@@ -680,6 +681,91 @@ orquesta [`scripts/e2e-dev.mjs`](../scripts/e2e-dev.mjs).
 - La matriz de superficie cambió en un solo punto: `PATCH /skus/:id` es
   `session` y el handler eleva para un SKU ya `ACTIVO`; el resto de la matriz
   de 00 §3 sigue igual.
+
+## F9 — Endurecimiento (cerrada en local)
+
+### Lo agregado
+
+- `shared/src/constants.ts`: `DEMASIADAS_PETICIONES: 429` en la lista cerrada
+  de `API_ERROR_CODES`.
+- `backend/src/observability/redact.ts`: redacción central. Oculta claves
+  sensibles (`token`, `password`, `authorization`, `DATABASE_URL`, `cookie`…),
+  resume un vector de 32+ números a `[VECTOR n dimensiones]`, un `Buffer` a
+  `[BINARIO n bytes]` y recorta la profundidad.
+- `backend/src/observability/logger.ts`: `logJson` escribe una línea JSON a
+  stdout/stderr con la redacción aplicada; `installRedactingConsole()` envuelve
+  el console global (idempotente) para los logs de terceros.
+- `backend/src/observability/sqlstate.ts`: mapa SQLSTATE → `code` estable
+  (`23505 → CONFLICTO`, `23503 → REFERENCIA_INEXISTENTE`, `23514/22P02 →
+  VALIDACION`, `40001/40P01/55P03/57014 → BLOQUEO_TRANSITORIO`). Lo que no
+  está en el mapa sigue siendo `500 ERROR_INTERNO` sin filtrar el texto de la
+  base.
+- `backend/src/observability/sentry.ts`: reporter sin SDK sobre el endpoint de
+  envelopes. Un solo proyecto con tags `service` y `environment`, `request_id`
+  en las etiquetas, `extra` redactado y claves prohibidas (`request`,
+  `response`, `body`, `headers`, `foto`, `photo`, `image`) eliminadas. Sin
+  `SENTRY_DSN` el reporter queda `enabled=false` y no envía nada.
+- `backend/src/middleware/rate-limit.ts`: ventana fija en memoria por IP con
+  `RATE_LIMIT_WINDOW_MS` y `RATE_LIMIT_MAX`; las sondas `/health*` y `/files/*`
+  no consumen cupo. El rechazo es `429 DEMASIADAS_PETICIONES` con `Retry-After`.
+- `backend/src/app.ts`: rate limit antes de la sesión; el manejador de errores
+  traduce SQLSTATE, registra JSON y envía a Sentry con `request_id`, método,
+  ruta y estado.
+- `backend/src/server.ts` y `backend/src/worker.ts`: instalan la redacción y el
+  reporter desde el arranque; el worker también captura su fallo fatal.
+- `backend/src/scripts/verify-smoke.ts`: comprueba salud 200 y que
+  `/api/v1/auth/sesion` sin cookie responde `401` con `Cache-Control: no-store`,
+  `x-request-id` y `code = NO_AUTENTICADO`. Es solo lectura.
+- `cloudflare/src/worker.ts`: el 502 de `API_NO_DISPONIBLE` ahora incluye
+  `request_id` y `x-request-id`; el pass-through de `text/event-stream` y
+  `Set-Cookie` no se toca. Sin dominio propio (D36) no hay Cache Rule `Bypass`:
+  la protección es el `no-store` del API.
+- `frontend/src/app/observability.ts`: reporter de Sentry para el navegador,
+  leído de `<meta name="sentry-dsn">`; `SentryErrorHandler` de Angular más
+  `error` y `unhandledrejection` globales. Sin DSN no se inicializa.
+- `frontend/src/app/aviso-privacidad.component.ts`: aviso mínimo (qué se
+  fotografía, dónde se guarda, cuánto se conserva, sin identidad de persona),
+  abierto desde la app.
+- `vision/app/observability.py`: logs JSON con formatter propio, Sentry sin SDK
+  con tags y scrubbing, y `capture_exception` en el middleware de FastAPI y en
+  el fallo de `/internal/embed`. `main.py` añade `x-request-id` y
+  `Cache-Control: no-store` a todas las respuestas.
+- `vision/tests/test_observability.py`: 4 pruebas de redacción, evento, DSN y
+  el no-op sin DSN.
+
+### Reglas que quedan fijas
+
+- Un log o un evento nunca contiene una foto, un vector ni un token; la
+  redacción es la misma para `api`, `worker`, `web` y `vision`.
+- Sin `SENTRY_DSN` no se inicializa Sentry ni se abre una conexión, en ninguno
+  de los tres servicios.
+- Un error de Postgres solo se traduce si su SQLSTATE está en el mapa; el resto
+  no revela el texto de la base al cliente.
+- `/api/*` no se cachea: lo garantiza el `no-store` del API; la Cache Rule
+  `Bypass` llega el día que exista un dominio propio en una zona.
+- El rate limit no cuenta las sondas de salud ni los preflight.
+
+### Resultado del gate
+
+- `npm run verify:fast`: **172 pruebas** (12 nuevas en
+  [`harden.test.ts`](../backend/src/__tests__/harden.test.ts)) y typecheck en
+  los tres workspaces.
+- `npm run build --workspace @stocky/frontend`: `ng build` valida el aviso de
+  privacidad y el `ErrorHandler`.
+- `npm run cf:typecheck`: el Worker compila con el nuevo sobre de error.
+- `npm run vision:test`: **41 pruebas** (4 nuevas de observabilidad).
+- `npm run iac:typecheck`: `.railway/railway.ts` compila con las claves Sentry.
+- Proyecto Sentry **`stocky-mvp`** (organización `enunclick`) creado con un solo
+  DSN compartido. La verificación end-to-end se hizo con la API en ejecución y
+  el reportero real: el error temporal quedó como **`STOCKY-MVP-2`** con tags
+  `service=api` y `environment=local`.
+- El DSN vive en el `.env` local (git-ignored), en el `<meta name="sentry-dsn">`
+  de [`frontend/src/index.html`](../frontend/src/index.html) y las claves
+  `SENTRY_*` están declaradas en
+  [`.railway/railway.ts`](../.railway/railway.ts) como `preserve()` o
+  referencias al backend. Los valores de cada ambiente se cargan en el panel de
+  Railway; no se versiona ningún secreto de lectura.
+- `npm run verify:smoke` sigue siendo comprobación de despliegue.
 
 ## Convenciones que las siguientes fases deben respetar
 
