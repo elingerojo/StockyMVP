@@ -119,6 +119,7 @@ El Worker no reescribe `Set-Cookie` ni cabeceras de autenticación (§5.1).
 | `VISION_URL` | — | `vision` de `dev` | `vision` producción |
 | `VISION_SEGMENTATION_BACKEND` | n/a | `heuristic` hasta F3, luego `onnx` | `onnx` |
 | `VISION_EMBEDDING_BACKEND` | n/a | `dev` hasta F3, luego `onnx` | `onnx` |
+| `VISION_TIMEOUT_MS` | — | sin definir (30000 en código) | sin definir (30000 en código) |
 | `AUTH_MODE` | `fake` | `sesion` | `sesion` |
 | `ADMIN_PIN` | — | hash | hash |
 | `SESSION_COOKIE_NAME` | `__Host-sesion` | `__Host-sesion` | `__Host-sesion` |
@@ -133,6 +134,14 @@ El Worker no reescribe `Set-Cookie` ni cabeceras de autenticación (§5.1).
 | `WORKER_CONCURRENCY` | — | 1 | 1 |
 | `WORKER_POLL_MS`, `WORKER_LEASE_SEG` | — | valores de `dev` | valores de producción |
 | `SSE_HEARTBEAT_MS` | — | valor de `dev` | valor de producción |
+
+`VISION_TIMEOUT_MS` es el timeout por intento contra `/internal/embed`, y existe
+porque `vision` duerme: el primer llamado después del reposo paga el despertar.
+Se reintenta **una sola vez** y solo ante un fallo transitorio (502, 503, 504 o
+conexión cortada); un 403 de acceso público o el 501 de `EMBED_NO_IMPLEMENTADO`
+son deterministas y fallan de inmediato con `VISION_NO_DISPONIBLE` (503), que ya
+está marcado como reintentable en `LOTE_ITEM_ERROR_CODES`. El valor se ajusta
+cuando F3 cargue los pesos, si el arranque en frío deja de caber en 30 s.
 | `LOTE_RETENCION_DIAS` | — | valor de `dev` | valor de producción |
 | `CAPTURA_RETENCION_DIAS` | 30 | 30 | 30 |
 | `SENTRY_DSN` | opcional | proyecto único | proyecto único |

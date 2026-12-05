@@ -5,7 +5,7 @@ import type { VisionClient } from './types';
 
 export function createVisionClient(config: AppConfig): VisionClient {
   if (config.visionMode === 'live' && config.visionUrl) {
-    return new HttpVisionClient(config.visionUrl);
+    return new HttpVisionClient(config.visionUrl, config.visionTimeoutMs);
   }
   return new FakeVisionClient();
 }

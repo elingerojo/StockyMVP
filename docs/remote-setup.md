@@ -197,10 +197,16 @@ El punto que quedaba abierto —si una peticion por la red privada
 quedo validado en `dev` con la sonda de §4.3: la primera corrida no obtuvo
 respuesta y la segunda si, con el mismo servicio que en las metricas marcaba
 `MEMORY_USAGE_GB = 0.0000`. La peticion lo despierta, y por eso el veredicto de
-`vision` se reintenta en vez de darse por perdido al primer intento. Lo que
-sigue pendiente es el cliente real: `HttpVisionClient.analyze()` todavia no tiene
-timeout ni reintento (PE12), y el primer analisis tras el reposo pagara el
-arranque en frio.
+`vision` se reintenta en vez de darse por perdido al primer intento.
+
+El cliente real ya aplica la misma idea: `HttpVisionClient.analyze()` usa un
+timeout por intento (`VISION_TIMEOUT_MS`, 30 s por defecto) y reintenta **una
+sola vez**, y solo cuando el fallo puede ser transitorio: 502, 503, 504 o
+conexion cortada. Un 403 de acceso publico o el 501 de `EMBED_NO_IMPLEMENTADO`
+son deterministas y fallan al primer intento con `VISION_NO_DISPONIBLE` (503),
+que ya figura como reintentable en `LOTE_ITEM_ERROR_CODES`. El primer analisis
+tras el reposo sigue pagando el arranque en frio, pero ahora tiene techo: nunca
+queda colgado hasta el limite de undici, que era el comportamiento anterior.
 
 - El dominio publico de `@stocky/vision` **no** se puede retirar por IaC: se
   verifico con `iac:plan` que ni `domains: []` ni

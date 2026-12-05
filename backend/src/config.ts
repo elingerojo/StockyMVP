@@ -17,6 +17,8 @@ export interface AppConfig {
   loteMaxItems: number;
   capturaRetencionDias: number;
   visionUrl: string | null;
+  /** Timeout por intento contra `/internal/embed`; cubre el despertar de vision. */
+  visionTimeoutMs: number;
   presetSessionHeader: string;
 }
 
@@ -60,6 +62,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     loteMaxItems: readInt(env.LOTE_MAX_ITEMS, 5),
     capturaRetencionDias: readInt(env.CAPTURA_RETENCION_DIAS, 30),
     visionUrl: env.VISION_URL && env.VISION_URL.trim() !== '' ? env.VISION_URL : null,
+    visionTimeoutMs: readInt(env.VISION_TIMEOUT_MS, 30_000),
     presetSessionHeader: env.PRESET_SESSION_HEADER ?? 'x-session-id',
   };
 }
