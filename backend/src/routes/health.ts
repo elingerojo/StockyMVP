@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import type { AppDeps } from '../deps';
+import { redactSecrets } from '../env-load';
 
 /**
  * Health group: public, status and code only, never data. It is the platform
@@ -20,7 +21,11 @@ export function healthRouter(deps: AppDeps): Router {
     try {
       await deps.db.query('SELECT 1');
       res.status(200).json({ status: 'ok' });
-    } catch {
+    } catch (error) {
+      // No secrets in the response, but the platform log needs the reason a 503 happened.
+      console.error(
+        `[health/db] ${redactSecrets(error instanceof Error ? error.message : String(error))}`,
+      );
       res.status(503).json({ status: 'error' });
     }
   });
