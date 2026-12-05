@@ -80,13 +80,61 @@ function pngTexturizado(): Buffer {
   ]);
 }
 
+/**
+ * PNG 512x512 de un solo color. La varianza del Laplaciano es 0, así que la
+ * vision real lo rechaza con `IMAGEN_INVALIDA` antes de gastar embedding. Es el
+ * caso de calidad usada por el e2e de lote de F10.
+ */
+function pngPlano(): Buffer {
+  const ancho = 512;
+  const alto = 512;
+  const filas: Buffer[] = [];
+  for (let y = 0; y < alto; y += 1) {
+    const fila = Buffer.alloc(1 + ancho * 3);
+    fila[0] = 0;
+    for (let x = 0; x < ancho; x += 1) {
+      const indice = 1 + x * 3;
+      fila[indice] = 150;
+      fila[indice + 1] = 150;
+      fila[indice + 2] = 150;
+    }
+    filas.push(fila);
+  }
+
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(ancho, 0);
+  ihdr.writeUInt32BE(alto, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", ihdr),
+    chunk("IDAT", deflateSync(Buffer.concat(filas))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
 const PNG_E2E = pngTexturizado();
+const PNG_PLANO = pngPlano();
 
 export function fotoPng(): { name: string; mimeType: string; buffer: Buffer } {
   return {
     name: "pieza-e2e.png",
     mimeType: "image/png",
     buffer: PNG_E2E,
+  };
+}
+
+/** Imagen plana: la vision real la rechaza por calidad (`IMAGEN_INVALIDA`). */
+export function fotoPlana(): { name: string; mimeType: string; buffer: Buffer } {
+  return {
+    name: "pieza-plana.png",
+    mimeType: "image/png",
+    buffer: PNG_PLANO,
   };
 }
 

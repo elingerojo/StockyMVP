@@ -207,6 +207,7 @@ Los umbrales de decisión **no** son variables de entorno: viven en `backend/src
 5. Desplegar `worker` de `dev` con `npm run worker`, `WORKER_CONCURRENCY=1` y `WORKER_LEASE_SEG`.
 6. Desplegar el preview de Cloudflare con `API_ORIGIN` al `api` de `dev` y pass-through de `text/event-stream`.
 7. Ejecutar `npm run verify:full`.
+8. Para el cierre de F10, ejecutar `npm run e2e:dev:completo` y `npm run demo` con `E2E_ORIGIN` al Worker de `dev`; ambos enrolan su propio aparato y limpian lo que crean.
 
 ### 8.2 Despliegue de producción
 
@@ -240,5 +241,5 @@ No hay procedimiento de restauración en el MVP (D28): sin dump propio, sin simu
 | F7 | 1–10 | `verify:full` | `dev` | `npm run verify:full` |
 | F8 | 1–14 | `verify:full` | `dev` | `npm run verify:full` |
 | F9 | 1–5 | `verify:fast` + `verify:full` | local + `dev` | `npm run verify:fast`; `npm run verify:full` |
-| F10 | 1–9 | `verify:full` + `verify:smoke` | `dev` + producción | `npm run verify:full`; `npm run verify:smoke` |
+| F10 | 1–9 | `verify:full` + `verify:smoke` | `dev` + producción | `npm run verify:full`; `npm run e2e:dev:completo`; `npm run demo`; `npm run verify:smoke` |
 

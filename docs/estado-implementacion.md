@@ -24,7 +24,7 @@ existe en el repositorio** para no deducirlo de nuevo.
 | **F7** | **Completa y verificada en `dev`** | Auditoría con Top-12 por nivel y pendientes de triage, `GET /metrics/latencies` con p50/p95 por ruta, barrido de ciclo de vida, lotes y `tmp/`, purga de huérfanos por prefijo, `POST /maintenance/purge`, `npm run purge -- --informe` y pantalla de auditoría |
 | **F8** | **Completa (local, `fake`)** | Nivel persistente en `configuracion`, preset por `x-session-id`, actividad y promoción P1, `GET/PUT /experience`, `/experience/preset`, `/experience/history`, `/experience/activity`, `autoguardados` CRUD, borradores con promover/archivar/completar y shell `/admin` con nivel, historial, catálogo, inventario, pendientes y aparatos |
 | **F9** | **Completa (local y código)** | `code` + `request_id` en toda la cadena, SQLSTATE traducido, CORS exacto, rate limit por IP con `Retry-After`, logs JSON con redacción, Sentry sin SDK en `api`/`web`/`vision` con tags y scrubbing, aviso de privacidad, Worker con pass-through y `verify:smoke` de `no-store` |
-| **F10** | Pendiente | Ver [`plans/02-fases.md`](../plans/02-fases.md) |
+| **F10** | **Completa y verificada en `dev`** | `e2e:dev:completo` en verde el 2026-12-05: **35 comprobaciones, 0 fallos** (definitivo 12, variantes 11, lotes 9, offline 3) contra Worker, Neon `dev`, R2 `dev/` y vision real; demo `VEREDICTO: OK` (6/6 altas, 9/9 movimientos, 6/6 capturas); README de arranque para un tercero |
 
 ## F0 — Esqueleto y aprovisionamiento
 
@@ -772,6 +772,116 @@ orquesta [`scripts/e2e-dev.mjs`](../scripts/e2e-dev.mjs).
   por query string y `text/plain` para evitar el preflight CORS de
   `x-sentry-auth`.
 - `npm run verify:smoke` sigue siendo comprobación de despliegue.
+
+## F10 — Cierre y verificación (cerrada y verificada en `dev`)
+
+### Lo agregado
+
+- `shared/src/demo.ts`: generador **puro y determinista** del catálogo sintético
+  (`generarCatalogoDemo`, `crearAleatorio`, `resumenDemo`). Mulberry32 sembrado
+  con FNV-1a: la misma semilla produce exactamente el mismo plan, sin
+  `Math.random` ni reloj. Se exporta desde `shared`.
+- [`backend/src/__tests__/demo.test.ts`](../backend/src/__tests__/demo.test.ts):
+  cuatro pruebas que fijan la reproducibilidad (misma semilla → mismo catálogo,
+  semillas distintas → catálogos distintos, sin `Math.random`, tres productos,
+  seis variantes de dos fotos y libro inicial bien formado). `verify:fast` pasa
+  de 172 a **176 pruebas**.
+- [`scripts/dev-api.ts`](../scripts/dev-api.ts): arnés común de los e2e y la
+  demo. Enrola un aparato temporal por el Worker, eleva su fila de sesión,
+  fija el preset `intermedio`, sube fotos, crea capturas y lee el progreso.
+  `limpiarContexto` borra solo las filas creadas (capturas, lotes, movimientos,
+  referencias, fotos, SKUs y productos) y los objetos de R2 cuando hay
+  credenciales live; sin `R2_MODE=live` conserva las filas para no dejar objetos
+  huérfanos en `catalogo/` (D33/I34). `cerrarSesion` permite conservar los datos.
+- [`scripts/dev-e2e.ts`](../scripts/dev-e2e.ts): los cuatro escenarios de F10
+  contra `dev`, seleccionables con `--escenario=`:
+  - `definitivo`: cold start cuando la base no tiene SKUs activos, alta con dos
+    fotos, entrada, venta rechazada, venta válida, recaptura, auditoría elevada
+    con Top-12 por nivel, edición con snapshot intacto, identidad inmutable y
+    purga informe.
+  - `variantes`: tres altas rápidas `BORRADOR`, merge a un padre con tres
+    variantes y referencias intactas, venta en borrador `409`, completar y
+    promover, y venta liberada con stock 0.
+  - `lotes`: tres fotos (una plana), `POST /lotes` 202, progreso por SSE, lote
+    `PARCIAL` 2 `OK` / 1 `ERROR` con `IMAGEN_INVALIDA`, y conteo de movimientos
+    y productos sin cambios.
+  - `offline`: tres reintentos con el mismo `client_captura_id` y con el mismo
+    `client_movimiento_id` dejan una sola fila por tabla y stock 1.
+- [`scripts/demo.ts`](../scripts/demo.ts): demo reproducible con `--semilla` y
+  `--conservar`. Genera fotos PNG distintas por variante, da de alta el catálogo
+  del plan, aplica su libro inicial, recaptura cada pieza y termina con
+  `VEREDICTO: OK` o `VEREDICTO: FALLA`. Por defecto limpia lo creado.
+- [`e2e/soporte.ts`](../e2e/soporte.ts): `fotoPlana()`, un PNG de un solo color
+  que la vision real rechaza con `IMAGEN_INVALIDA` (Laplaciano 0). Es la tercera
+  foto del escenario `lotes`.
+- Scripts raíz: `npm run e2e:dev:completo` y `npm run demo`.
+- [`README.md`](../README.md): guía de arranque para un tercero, con
+  arquitectura, requisitos, variables, gates, e2e, demo, puesta en marcha de
+  `dev`, operación y problemas comunes.
+
+### Reglas que quedan fijas
+
+- La demo es reproducible por semilla: los valores del catálogo y las fotos
+  salen del plan; solo los identificadores añaden la marca de la corrida para
+  que dos ejecuciones no colisionen.
+- Todo escenario de `dev` enrola su propio aparato, eleva esa misma sesión y
+  limpia solo sus filas; nunca usa producción ni imprime tokens.
+- El escenario `lotes` fija el preset `intermedio` porque el seed persistente es
+  `principiante` y en ese nivel la Bandeja no se abre (D34).
+- La parte de navegador del criterio offline sigue en
+  [`e2e/offline-dev.spec.ts`](../e2e/offline-dev.spec.ts) (`npm run e2e:dev`);
+  el escenario `offline` de `dev-e2e` cubre la idempotencia de la API.
+- Cold start se exige solo cuando `dev` no tiene SKUs `ACTIVO`; si el catálogo
+  tiene datos, el escenario lo declara y la aserción queda diferida a una base
+  vacía, nunca se simula borrando catálogo real.
+
+### Cobertura de las aceptaciones de F10
+
+| # | Criterio | Dónde se cubre |
+|---|---|---|
+| 1 | `verify:full` falla rápido sin credenciales | [`backend/src/scripts/verify-full.ts`](../backend/src/scripts/verify-full.ts) |
+| 2 | E2E definitivo dentro de `dev` | `npm run e2e:dev:completo -- --escenario=definitivo` |
+| 3 | Variantes: tres borradores, merge y venta liberada | `--escenario=variantes` |
+| 4 | Offline: una fila por tabla tras tres reintentos | `--escenario=offline` + [`e2e/offline-dev.spec.ts`](../e2e/offline-dev.spec.ts) |
+| 5 | Lote `PARCIAL` 2 `OK` / 1 `ERROR` sin movimientos | `--escenario=lotes` |
+| 6 | Demo con semilla imprime su veredicto | `npm run demo` |
+| 7 | `verify:smoke` de solo lectura | [`backend/src/scripts/verify-smoke.ts`](../backend/src/scripts/verify-smoke.ts) |
+| 8 | Criterios cubiertos o diferidos | esta sección |
+| 9 | README de arranque para un tercero | [`README.md`](../README.md) |
+
+### Resultado del gate
+
+- `npm run verify:fast`: **176 pruebas** y typecheck en los tres workspaces.
+- Los scripts se revisaron con `tsc --noEmit --strict`; el único diagnóstico es
+  el preexistente de `Buffer` en [`backend/src/storage/live.ts`](../backend/src/storage/live.ts:139),
+  ajeno a F10.
+- **Corrida live del 2026-12-05** contra `https://stocky.elingerojo.workers.dev`,
+  Neon `dev`, R2 `dev/` y vision real: `npm run e2e:dev:completo` terminó con
+  **35 comprobaciones y 0 fallos**.
+  - `definitivo` (12): catálogo vacío → `ALTA_MANUAL`/`cold_start`; alta con dos
+    fotos `ACTIVO` sin `faltantes`; entrada 2; venta de 5 `409
+    STOCK_INSUFICIENTE`; venta válida 1; recaptura `E0_V` contra el SKU;
+    auditoría elevada con 17 filas y nivel por candidato; edición 120→150 con
+    el snapshot del movimiento intacto; `422 IDENTITY_IMMUTABLE`; purga informe.
+  - `variantes` (11): tres altas rápidas `BORRADOR`; merge 200 con tres
+    variantes y referencias intactas; venta `409 SKU_NO_ACTIVO`; completar y
+    promover a `ACTIVO`; venta liberada con stock 0.
+  - `lotes` (9): `202` con 3 ítems; primer evento por SSE y estado final por
+    `GET /lotes/:id` (respaldo de D12); `PARCIAL` 2 `OK` / 1 `IMAGEN_INVALIDA`;
+    0 movimientos y 0 altas desde el lote; dos capturas ligadas.
+  - `offline` (3): `201/201/201` y una sola captura; `201/200/200`, un solo
+    movimiento y stock 1.
+- **Demo live**: `npm run demo -- --semilla=stocky-f10` terminó
+  `VEREDICTO: OK` con `altas=6/6`, `movimientos=9/9`, `capturas=6/6`
+  (`E0_V`/`coincidencia_variante`) y limpieza de 12 objetos.
+- Cada escenario dejó su reporte en `.data/f10-e2e-<escenario>.json` y la demo
+  en `.data/f10-demo.json`; `.data/` está ignorado por git.
+- Observación de operación: el log `lote: calidad o formato de imagen
+  insuficiente` del worker es **esperado**, no un fallo: corresponde a la foto
+  plana que el escenario usa para provocar `IMAGEN_INVALIDA`.
+- La ventana de SSE se corta a los 45 s y cae a `GET /lotes/:id`: el latido
+  mantiene el stream abierto aunque no haya progreso, y D12 declara ese GET
+  como respaldo. El primer evento sí se recibió en la corrida live.
 
 ## Convenciones que las siguientes fases deben respetar
 

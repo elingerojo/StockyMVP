@@ -6,3 +6,4 @@ export * from './schemas';
 export * from './presentacion';
 export * from './offline';
 export * from './autoguardado';
+export * from './demo';
