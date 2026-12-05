@@ -8,9 +8,16 @@ import { redactSecrets } from '../env-load';
  */
 export function healthRouter(deps: AppDeps): Router {
   const router = Router();
+  /** Short commit of the running build, when the platform exposes it (Railway does). */
+  const revision = (process.env.RAILWAY_GIT_COMMIT_SHA ?? '').trim().slice(0, 7);
 
   router.get('/health', (_req, res) => {
-    res.status(200).json({ status: 'ok', service: 'api', environment: deps.config.nodeEnv });
+    res.status(200).json({
+      status: 'ok',
+      service: 'api',
+      environment: deps.config.nodeEnv,
+      ...(revision ? { revision } : {}),
+    });
   });
 
   router.get('/health/db', async (_req, res) => {
