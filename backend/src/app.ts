@@ -14,6 +14,8 @@ import { stockRouter } from './routes/stock';
 import { metricsRouter } from './routes/metrics';
 import { lotesRouter } from './routes/lotes';
 import { maintenanceRouter } from './routes/maintenance';
+import { experienceRouter } from './routes/experience';
+import { autoguardadosRouter } from './routes/autoguardados';
 import { httpLatencyMiddleware } from './metrics/http-latency';
 
 export function createApp(deps: AppDeps): Express {
@@ -30,13 +32,15 @@ export function createApp(deps: AppDeps): Express {
   app.use(surfaceMiddleware(deps.config));
 
   app.use(healthRouter(deps));
-  app.use('/api/v1', authRouter(deps.sessionStore, deps.config));
+  app.use('/api/v1', authRouter(deps.sessionStore, deps.config, deps.experience));
   app.use('/api/v1', capturasRouter(deps));
   app.use('/api/v1', fotosRouter(deps));
   app.use('/api/v1', catalogosRouter(deps));
   app.use('/api/v1', productosRouter(deps));
   app.use('/api/v1', stockRouter(deps));
   app.use('/api/v1', lotesRouter(deps));
+  app.use('/api/v1', experienceRouter(deps));
+  app.use('/api/v1', autoguardadosRouter(deps));
   app.use('/api/v1', metricsRouter(deps));
   app.use('/api/v1', maintenanceRouter(deps));
 

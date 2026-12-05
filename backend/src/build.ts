@@ -10,6 +10,10 @@ import {
   FakeInventoryRepository,
   MemoryCaptureRepository,
 } from './repos/fake';
+import {
+  MemoryAutoguardadoRepository,
+  PgAutoguardadoRepository,
+} from './repos/autoguardado';
 import { FakeCatalogRepository } from './repos/catalog-fake';
 import { PgCatalogRepository } from './repos/catalog-pg';
 import { PgCandidateRepository, PgCaptureRepository, PgInventoryRepository } from './repos/pg';
@@ -48,7 +52,8 @@ export function buildDeps(config: AppConfig): BuiltApp {
         sessionStore: new PgSessionStore(pool),
         vision,
         modelPair: new ModelPairGuard({ config, db: pool, vision }),
-        experience: new ExperienceService(),
+        experience: new ExperienceService('principiante', pool),
+        autoguardado: new PgAutoguardadoRepository(pool),
         lotes: new PgLoteRepository(pool),
         loteEvents,
       },
@@ -74,6 +79,7 @@ export function buildDeps(config: AppConfig): BuiltApp {
       vision,
       modelPair: new ModelPairGuard({ config, db: null, vision }),
       experience: new ExperienceService(),
+      autoguardado: new MemoryAutoguardadoRepository(),
       lotes: new MemoryLoteRepository(loteEvents),
       loteEvents,
     },

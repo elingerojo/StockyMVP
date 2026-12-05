@@ -90,27 +90,27 @@ describe('API surface allowlist', () => {
     expect(after.status).toBe(200);
   });
 
-  it('applies the column before the router exists', async () => {
+  it('applies the declared column to the experience routes (F8)', async () => {
     const { app, store } = buildTestApp();
     const cookie = await enrol(app, store, 'surface-2');
 
-    // `PUT /experience` llega en F8, pero su columna ya está declarada.
     const withoutSession = await request(app).put('/api/v1/experience').send({});
     expect(withoutSession.status).toBe(401);
 
     const withoutElevation = await request(app)
       .put('/api/v1/experience')
       .set('Cookie', cookie)
-      .send({});
+      .send({ nivel: 'intermedio' });
     expect(withoutElevation.status).toBe(403);
 
     await elevate(app, cookie);
     const elevated = await request(app)
       .put('/api/v1/experience')
       .set('Cookie', cookie)
-      .send({});
-    // Declarada y elevada: la petición llega al fallback (router de F8 aún no existe).
-    expect(elevated.status).toBe(404);
+      .send({ nivel: 'intermedio' });
+    // Elevada: el router de F8 escribe el nivel persistente.
+    expect(elevated.status).toBe(200);
+    expect(elevated.body.nivel.persistente).toBe('intermedio');
   });
 
   it('fails closed for an undeclared route under /api/v1', async () => {

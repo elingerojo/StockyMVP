@@ -11,6 +11,10 @@ import {
 import { FakeCatalogRepository } from '../repos/catalog-fake';
 import { MemoryLoteEvents } from '../repos/lotes-events';
 import { MemoryLoteRepository } from '../repos/lotes-fake';
+import {
+  MemoryAutoguardadoRepository,
+  type AutoguardadoRepository,
+} from '../repos/autoguardado';
 import { FakeObjectStorage } from '../storage/fake';
 import { MemorySessionStore } from '../auth/store-memory';
 import { ExperienceService } from '../experience';
@@ -48,6 +52,7 @@ export interface TestContext {
   storage: FakeObjectStorage;
   store: MemorySessionStore;
   experience: ExperienceService;
+  autoguardado: AutoguardadoRepository;
   lotes: LoteRepository;
   loteEvents: LoteEvents;
 }
@@ -61,6 +66,7 @@ export function buildTestApp(overrides: Record<string, string> = {}): TestContex
   const storage = new FakeObjectStorage();
   const store = new MemorySessionStore();
   const experience = new ExperienceService('principiante');
+  const autoguardado = new MemoryAutoguardadoRepository();
   const vision = new FakeVisionClient();
   const loteEvents = new MemoryLoteEvents();
   const lotes = new MemoryLoteRepository(loteEvents);
@@ -76,6 +82,7 @@ export function buildTestApp(overrides: Record<string, string> = {}): TestContex
     vision,
     modelPair: new ModelPairGuard({ config, db: null, vision }),
     experience,
+    autoguardado,
     lotes,
     loteEvents,
   };
@@ -90,6 +97,7 @@ export function buildTestApp(overrides: Record<string, string> = {}): TestContex
     storage,
     store,
     experience,
+    autoguardado,
     lotes,
     loteEvents,
   };

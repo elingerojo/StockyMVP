@@ -2,6 +2,7 @@ import type { Pool } from 'pg';
 import type { AppConfig } from './config';
 import type { SessionStore } from './auth/types';
 import type { ExperienceService } from './experience';
+import type { AutoguardadoRepository } from './repos/autoguardado';
 import type {
   CandidateRepository,
   CaptureRepository,
@@ -29,6 +30,8 @@ export interface AppDeps {
   /** F3: compara el par declarado por vision con la fila activa. */
   modelPair: ModelPairGuard;
   experience: ExperienceService;
+  /** F8: formulario de alta guardado, compartido entre la app y `/admin`. */
+  autoguardado: AutoguardadoRepository;
   /** F6.5: cola de servidor y fan-out de progreso para SSE. */
   lotes: LoteRepository;
   loteEvents: LoteEvents;

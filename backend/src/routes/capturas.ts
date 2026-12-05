@@ -90,6 +90,9 @@ function paramId(value: string | string[] | undefined): string {
 
 export function capturasRouter(deps: AppDeps): Router {
   const router = Router();
+  // El preset por sesión cambia lo disponible; el nivel persistente es el base.
+  const flagsDe = (req: { header(name: string): string | undefined }) =>
+    deps.experience.flags(req.header(deps.config.presetSessionHeader));
 
   router.post('/capturas', requireSession, upload.single('photo'), async (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -109,7 +112,7 @@ export function capturasRouter(deps: AppDeps): Router {
     // A capture is written once; replay returns the same row.
     const existing = await deps.captureRepo.findByClientId(clientCapturaId);
     if (existing) {
-      res.status(201).json(buildResponse(existing, deps.experience.flags()));
+      res.status(201).json(buildResponse(existing, flagsDe(req)));
       return;
     }
 
@@ -186,7 +189,16 @@ export function capturasRouter(deps: AppDeps): Router {
       },
     });
 
-    res.status(201).json(buildResponse(capture, deps.experience.flags()));
+    // P1: una captura resuelta suma a la actividad; no bloquea la respuesta.
+    void deps.experience
+      .registrarActividad({ capturas: 1 })
+      .catch((error: unknown) => {
+        console.error(
+          `[${req.request_id}] activity: ${error instanceof Error ? error.message : 'fallo'}`,
+        );
+      });
+
+    res.status(201).json(buildResponse(capture, flagsDe(req)));
   });
 
   /**
@@ -249,7 +261,7 @@ export function capturasRouter(deps: AppDeps): Router {
       presentacion_version: PRESENTACION_VERSION,
       candidatos: decision.candidatos,
       metricas: roundedMetricas(decision.metricas),
-      flags: deps.experience.flags(),
+      flags: flagsDe(req),
       params: { parametros_version: DECISION_PARAMETERS.version },
     });
   });

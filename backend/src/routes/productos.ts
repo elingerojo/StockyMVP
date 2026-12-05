@@ -12,6 +12,7 @@ import {
 import type { AppDeps } from '../deps';
 import { apiError } from '../errors';
 import { requireElevation, requireSession } from '../auth/middleware';
+import { sesionElevada } from '../auth/types';
 import { discardCopies, prepareAnalyses } from '../catalog/prepare';
 import type { ReferenceAnalysis, SkuListRow } from '../repos/types';
 
@@ -66,6 +67,10 @@ async function resolveUnidad(deps: AppDeps, unidadId: string | undefined): Promi
 /** `POST /productos` y `POST /productos/:id/skus` (F4). */
 export function productosRouter(deps: AppDeps): Router {
   const router = Router();
+  // P1: cada alta o variante confirmada suma a la actividad (no bloquea).
+  const contarAlta = (): void => {
+    void deps.experience.registrarActividad({ altas: 1 }).catch(() => undefined);
+  };
 
   router.post('/productos', requireSession, async (req, res) => {
     const body: ProductoCreateInput = productoCreateSchema.parse(req.body ?? {});
@@ -95,6 +100,7 @@ export function productosRouter(deps: AppDeps): Router {
         },
         analyses: prepared.analyses,
       });
+      contarAlta();
       res.status(201).json(result);
     } catch (error) {
       await discardCopies(deps, prepared.copiedKeys);
@@ -133,6 +139,7 @@ export function productosRouter(deps: AppDeps): Router {
         },
         analyses: prepared.analyses,
       });
+      contarAlta();
       res.status(201).json(result);
     } catch (error) {
       await discardCopies(deps, prepared.copiedKeys);
@@ -168,6 +175,7 @@ export function productosRouter(deps: AppDeps): Router {
         },
         analyses: prepared.analyses,
       });
+      contarAlta();
       res.status(201).json(result);
     } catch (error) {
       await discardCopies(deps, prepared.copiedKeys);
@@ -180,7 +188,7 @@ export function productosRouter(deps: AppDeps): Router {
    * completar un borrador: imágenes y campos ligeros. `codigo`, `producto_id` y
    * los vectores son identidad y responden `422 IDENTITY_IMMUTABLE`.
    */
-  router.patch('/skus/:id', requireSession, requireElevation, async (req, res) => {
+  router.patch('/skus/:id', requireSession, async (req, res) => {
     const skuId = paramId(req.params.id);
     const body = skuPatchSchema.parse(req.body ?? {});
     const raw = body as Record<string, unknown>;
@@ -192,6 +200,11 @@ export function productosRouter(deps: AppDeps): Router {
 
     const sku = await deps.catalogRepo.getSkuDetail(skuId);
     if (!sku) throw apiError('REFERENCIA_INEXISTENTE');
+    // F8: el operador completa un BORRADOR con su sesión de dispositivo; la
+    // edición de un SKU ACTIVO sigue siendo una decisión de catálogo elevada.
+    if (sku.estado_catalogo !== 'BORRADOR' && !sesionElevada(req.sesion)) {
+      throw apiError('ELEVACION_REQUERIDA', 'editar un SKU ACTIVO exige elevación');
+    }
     if (body.foto_ids && body.foto_ids.length > 0 && sku.estado_catalogo !== 'BORRADOR') {
       throw apiError('IDENTITY_IMMUTABLE', 'un SKU ACTIVO no cambia sus imagenes');
     }
@@ -259,6 +272,8 @@ export function productosRouter(deps: AppDeps): Router {
     const skuId = paramId(req.params.id);
     const ficha = await deps.catalogRepo.getSkuFicha(skuId);
     if (!ficha) throw apiError('REFERENCIA_INEXISTENTE');
+    // P1: abrir la ficha cuenta como consulta de inventario.
+    void deps.experience.registrarActividad({ consultas: 1 }).catch(() => undefined);
     const [stock, movimientos, capturas] = await Promise.all([
       deps.inventoryRepo.stockOf(skuId),
       deps.inventoryRepo.listMovements(skuId, 20),

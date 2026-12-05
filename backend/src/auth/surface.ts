@@ -122,7 +122,9 @@ export const SURFACE_RULES: readonly SurfaceRule[] = [
   { group: 'catalogo-variante', method: 'GET', pattern: '/api/v1/skus/:id', access: 'session' },
   { group: 'catalogo-variante', method: 'POST', pattern: '/api/v1/skus', access: 'session' },
   { group: 'catalogo-variante', method: 'GET', pattern: '/api/v1/skus', access: 'session' },
-  { group: 'catalogo-variante', method: 'PATCH', pattern: '/api/v1/skus/:id', access: 'elevated' },
+  // F8: completar un BORRADOR va con sesión de dispositivo; el handler exige
+  // elevación para editar un SKU que ya está ACTIVO.
+  { group: 'catalogo-variante', method: 'PATCH', pattern: '/api/v1/skus/:id', access: 'session' },
 
   // Stock.
   { group: 'stock', method: 'POST', pattern: '/api/v1/movimientos', access: 'session' },

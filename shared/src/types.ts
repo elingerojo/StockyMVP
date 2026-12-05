@@ -396,6 +396,103 @@ export interface MetricasLatenciaResponse {
   inferencias_por_dia: InferenciasDia[];
 }
 
+// ---------------------------------------------------------------------------
+// F8 — niveles de experiencia y administración
+// ---------------------------------------------------------------------------
+
+/** Cifras de promoción P1/P5 leídas de `configuracion.nivel_promocion`. */
+export interface NivelPromocion {
+  altas: number;
+  capturas: number;
+  consultas: number;
+  amplitud: number;
+}
+
+/** Contadores de `nivel_actividad` que disparan la promoción automática. */
+export interface ActividadNivel {
+  altas: number;
+  capturas: number;
+  consultas: number;
+  correcciones: number;
+  actualizado_en: string | null;
+}
+
+/** `GET /experience`: nivel persistente, preset de sesión y flags calculados. */
+export interface ExperienciaApi {
+  nivel: NivelEfectivo;
+  promocion: NivelPromocion;
+  actividad: ActividadNivel;
+  flags: Flags;
+}
+
+/** `PUT /experience/preset`: el preset no cambia el nivel persistente. */
+export interface PresetResponse {
+  preset: NivelExperiencia | null;
+  nivel: NivelEfectivo;
+  flags: Flags;
+}
+
+/** `POST /experience/activity` devuelve la actividad y si hubo promoción. */
+export interface ActividadResponse {
+  actividad: ActividadNivel;
+  nivel: NivelEfectivo;
+  promovido: boolean;
+  promocion: NivelPromocion;
+}
+
+/** Una fila de `GET /experience/history`. */
+export interface NivelHistorialItem {
+  id: string;
+  nivel_anterior: NivelExperiencia;
+  nivel_nuevo: NivelExperiencia;
+  origen: string;
+  rol: string;
+  nota: string | null;
+  creado_en: string;
+}
+
+export interface NivelHistorialResponse {
+  historial: NivelHistorialItem[];
+}
+
+/** Un formulario de alta guardado (`autoguardados`); no es un borrador de catálogo. */
+export interface AutoguardadoApi {
+  id: string;
+  payload: Record<string, unknown>;
+  foto_ids: string[];
+  estado: 'abierto' | 'aplicado' | 'descartado';
+  creado_en: string;
+  actualizado_en: string;
+}
+
+export interface AutoguardadoListResponse {
+  autoguardados: AutoguardadoApi[];
+}
+
+/** Aparato enrolado tal como lo lista `/admin`. */
+export interface DispositivoApi {
+  id: string;
+  etiqueta: string;
+  ultimo_uso_en: string | null;
+  creada_en: string;
+  elevada_hasta: string | null;
+}
+
+export interface DispositivosResponse {
+  dispositivos: DispositivoApi[];
+}
+
+export interface InvitacionApi {
+  id: string;
+  token: string;
+  etiqueta: string;
+  expira_en: string;
+}
+
+export interface InvitacionResponse {
+  invitacion: InvitacionApi;
+}
+
 /** Resultado del barrido de mantenimiento (`POST /maintenance/purge`). */
 export interface PurgaReportApi {
   modo: 'informe' | 'aplicar';

@@ -162,6 +162,39 @@ export const capturasListQuerySchema = z.object({
 });
 export type CapturasListQuery = z.infer<typeof capturasListQuerySchema>;
 
+/**
+ * `PUT /experience` (F8): solo administración escribe el nivel persistente. El
+ * preset de sesión usa `presetSchema` y no deja rastro en el historial.
+ */
+export const experiencePutSchema = z.object({
+  nivel: z.enum(NIVELES_EXPERIENCIA),
+  nota: z.string().max(2000).optional(),
+});
+export type ExperiencePutInput = z.infer<typeof experiencePutSchema>;
+
+/** `POST /experience/activity`: contadores acumulados que disparan P1. */
+export const actividadSchema = z.object({
+  altas: z.number().int().min(0).max(1000).default(0),
+  capturas: z.number().int().min(0).max(1000).default(0),
+  consultas: z.number().int().min(0).max(1000).default(0),
+  correcciones: z.number().int().min(0).max(1000).default(0),
+});
+export type ActividadBody = z.infer<typeof actividadSchema>;
+
+/** `POST /autoguardados`: el formulario de alta en curso (F8). */
+export const autoguardadoCreateSchema = z.object({
+  payload: z.record(z.unknown()).default({}),
+  foto_ids: z.array(uuidSchema).default([]),
+});
+export type AutoguardadoCreateInput = z.infer<typeof autoguardadoCreateSchema>;
+
+export const autoguardadoPatchSchema = z.object({
+  payload: z.record(z.unknown()).optional(),
+  foto_ids: z.array(uuidSchema).optional(),
+  estado: z.enum(['abierto', 'aplicado', 'descartado']).optional(),
+});
+export type AutoguardadoPatchInput = z.infer<typeof autoguardadoPatchSchema>;
+
 /** `POST /maintenance/purge` (F7): el modo informe no actúa. */
 export const purgaSchema = z.object({
   modo: z.enum(['informe', 'aplicar']).default('aplicar'),

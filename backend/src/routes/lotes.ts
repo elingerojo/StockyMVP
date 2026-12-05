@@ -72,7 +72,7 @@ export function lotesRouter(deps: AppDeps): Router {
     const body = loteCreateSchema.parse(raw);
 
     // Nivel de experiencia: no es credencial, pero limita lo disponible (D34).
-    if (!deps.experience.flags().puede_lote) {
+    if (!deps.experience.flags(req.header(deps.config.presetSessionHeader)).puede_lote) {
       throw apiError('NIVEL_INSUFICIENTE', 'el nivel actual no habilita lotes');
     }
     if (body.items.length > deps.config.loteMaxItems) {

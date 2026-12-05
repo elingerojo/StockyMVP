@@ -5,6 +5,7 @@ import { apiError } from '../errors';
 import { requireElevation, requireSession } from '../auth/middleware';
 import type { SessionStore } from '../auth/types';
 import { verifyPin } from '../auth/tokens';
+import type { ExperienceService } from '../experience';
 
 function cookieOptions(config: AppConfig) {
   // __Host- prefix obriga a Secure y Path=/ (03 §5.1). Local browser cookie
@@ -18,7 +19,11 @@ function cookieOptions(config: AppConfig) {
   };
 }
 
-export function authRouter(store: SessionStore, config: AppConfig): Router {
+export function authRouter(
+  store: SessionStore,
+  config: AppConfig,
+  experience?: ExperienceService,
+): Router {
   const router = Router();
 
   // Public: the invitation token is the credential.
@@ -60,6 +65,8 @@ export function authRouter(store: SessionStore, config: AppConfig): Router {
 
   router.post('/auth/salir', async (req, res) => {
     if (!req.sesion) throw apiError('NO_AUTENTICADO');
+    // El preset de sesión expira al cerrar sesión; el nivel persistente queda.
+    experience?.limpiarPreset(req.header(config.presetSessionHeader));
     await store.revocar(req.sesion.id);
     res.clearCookie(config.cookieName, { path: '/' });
     res.status(200).json({ ok: true });
