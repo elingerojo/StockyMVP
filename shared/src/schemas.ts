@@ -178,6 +178,60 @@ export const loteItemSchema = z.object({
 });
 export type LoteItemInput = z.infer<typeof loteItemSchema>;
 
+/**
+ * Payload de un item de lote de capturas: la foto ya subida por `POST /fotos`.
+ * El lote no recibe binarios (00 §9).
+ */
+export const loteCapturaPayloadSchema = z
+  .object({
+    foto_id: uuidSchema,
+    categoria_id: uuidSchema.optional(),
+  })
+  .passthrough();
+export type LoteCapturaPayload = z.infer<typeof loteCapturaPayloadSchema>;
+
+/**
+ * Payload de un item de lote de efectos. La operacion viaja en
+ * `payload.operacion` y solo se admiten las cinco de D13.
+ */
+export const loteEfectoMovimientoSchema = movimientoCreateSchema.extend({
+  operacion: z.literal('movimiento'),
+});
+export const loteEfectoAltaRapidaSchema = productoCreateSchema.extend({
+  operacion: z.literal('alta_rapida'),
+  /** Con `producto_id` el alta rapida añade una variante al padre. */
+  producto_id: uuidSchema.optional(),
+});
+export const loteEfectoPromoverSchema = z.object({
+  operacion: z.literal('promover'),
+  sku_id: uuidSchema,
+});
+export const loteEfectoArchivarSchema = z.object({
+  operacion: z.literal('archivar'),
+  sku_id: uuidSchema,
+});
+export const loteEfectoFeedbackSchema = z.object({
+  operacion: z.literal('feedback'),
+  captura_id: uuidSchema,
+  resultado: z.enum(FEEDBACK_RESULTADOS),
+  sku_id: uuidSchema.optional(),
+  nota: z.string().max(2000).optional(),
+});
+
+export const loteEfectoPayloadSchema = z.discriminatedUnion('operacion', [
+  loteEfectoMovimientoSchema,
+  loteEfectoAltaRapidaSchema,
+  loteEfectoPromoverSchema,
+  loteEfectoArchivarSchema,
+  loteEfectoFeedbackSchema,
+]);
+export type LoteEfectoMovimientoPayload = z.infer<typeof loteEfectoMovimientoSchema>;
+export type LoteEfectoAltaRapidaPayload = z.infer<typeof loteEfectoAltaRapidaSchema>;
+export type LoteEfectoPromoverPayload = z.infer<typeof loteEfectoPromoverSchema>;
+export type LoteEfectoArchivarPayload = z.infer<typeof loteEfectoArchivarSchema>;
+export type LoteEfectoFeedbackPayload = z.infer<typeof loteEfectoFeedbackSchema>;
+export type LoteEfectoPayload = z.infer<typeof loteEfectoPayloadSchema>;
+
 export const loteCreateSchema = z
   .object({
     tipo: z.enum(LOTE_TIPOS),

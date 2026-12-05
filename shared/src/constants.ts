@@ -91,6 +91,42 @@ export const LOTE_ITEM_ESTADOS = [
 ] as const;
 export type LoteItemEstado = (typeof LOTE_ITEM_ESTADOS)[number];
 
+/** Estados de un lote (00 §10). El worker cierra en COMPLETADO/PARCIAL/FALLIDO. */
+export const LOTE_ESTADOS = [
+  'PENDIENTE',
+  'PROCESANDO',
+  'COMPLETADO',
+  'PARCIAL',
+  'FALLIDO',
+  'CANCELADO',
+] as const;
+export type LoteEstado = (typeof LOTE_ESTADOS)[number];
+
+/** `credencial` es procedencia al encolar, no autorizacion (00 §8). */
+export const LOTE_CREDENCIALES = ['dispositivo', 'elevada'] as const;
+export type LoteCredencial = (typeof LOTE_CREDENCIALES)[number];
+
+/** Forma que la base exige para `lote_items.error_code`. */
+export const LOTE_ERROR_CODE_PATTERN = /^[A-Z][A-Z_]*$/;
+
+/** Solo los codigos marcados como reintentables vuelven a la cola (D30). */
+export function loteItemReintenta(code: string): boolean {
+  return (
+    Object.prototype.hasOwnProperty.call(LOTE_ITEM_ERROR_CODES, code) &&
+    LOTE_ITEM_ERROR_CODES[code as LoteItemErrorCode] === true
+  );
+}
+
+/** Pertenencia a la lista cerrada de `shared` (D30). */
+export function esLoteItemErrorCode(code: string): code is LoteItemErrorCode {
+  return Object.prototype.hasOwnProperty.call(LOTE_ITEM_ERROR_CODES, code);
+}
+
+/** Codigos de item que un reintento manual puede volver a encolar. */
+export const LOTE_ITEM_ERROR_CODES_REINTENTABLES = Object.keys(LOTE_ITEM_ERROR_CODES).filter(
+  (code) => LOTE_ITEM_ERROR_CODES[code as LoteItemErrorCode],
+) as LoteItemErrorCode[];
+
 /** D21: version of the rule that translates motivo into salida. */
 export const PRESENTACION_VERSION = 1;
 

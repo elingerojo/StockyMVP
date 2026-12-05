@@ -7,6 +7,8 @@ import type {
   CaptureRepository,
   CatalogRepository,
   InventoryRepository,
+  LoteEvents,
+  LoteRepository,
 } from './repos/types';
 import type { ObjectStorage } from './storage/types';
 import type { VisionClient } from './vision/types';
@@ -27,4 +29,7 @@ export interface AppDeps {
   /** F3: compara el par declarado por vision con la fila activa. */
   modelPair: ModelPairGuard;
   experience: ExperienceService;
+  /** F6.5: cola de servidor y fan-out de progreso para SSE. */
+  lotes: LoteRepository;
+  loteEvents: LoteEvents;
 }

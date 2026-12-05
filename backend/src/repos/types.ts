@@ -8,9 +8,15 @@ import type {
   EstadoCicloVida,
   FaltanteKey,
   FeedbackResultado,
+  LoteCredencial,
+  LoteEstado,
+  LoteItemEstado,
+  LoteProgresoEvento,
+  LoteTipo,
   MergeProductosResponse,
   Metricas,
   Motivo,
+  OperacionLote,
   ProductoDetalleResponse,
   Salida,
   SkuDetalle,
@@ -113,6 +119,8 @@ export interface InventoryRepository {
 export interface CaptureRecord {
   id: string;
   client_captura_id: string;
+  /** SKU propuesto cuando la salida es E0; nunca identidad confirmada. */
+  sku_id: string | null;
   decision: Decision;
   motivo: Motivo;
   salida: Salida;
@@ -125,11 +133,14 @@ export interface CaptureRecord {
   presentacion_version: number;
   /** F3: p50/p95 por etapa se leen de aqui (GET /metrics/latencies). */
   latencia_ms: unknown | null;
+  /** F6.5: trazabilidad de la captura producida por un lote. */
+  lote_item_id: string | null;
   creado_en: Date;
 }
 
 export interface CreateCaptureInput {
   client_captura_id: string;
+  sku_id?: string | null;
   decision: Decision;
   motivo: Motivo;
   salida: Salida;
@@ -141,6 +152,8 @@ export interface CreateCaptureInput {
   parametros_version: number;
   presentacion_version: number;
   latencia_ms?: unknown;
+  /** F6.5: el item del lote que produjo esta captura. */
+  lote_item_id?: string | null;
 }
 
 export interface FeedbackRecord {
@@ -401,6 +414,111 @@ export interface CatalogRepository {
 export interface ProductoDetailList {
   items: ProductoDetalleResponse['producto'][];
   total: number;
+}
+
+// ---------------------------------------------------------------------------
+// F6.5 — cola de servidor, worker y eventos
+// ---------------------------------------------------------------------------
+
+export interface LoteRecord {
+  id: string;
+  client_lote_id: string;
+  tipo: LoteTipo;
+  estado: LoteEstado;
+  total: number;
+  procesados: number;
+  exitosos: number;
+  fallidos: number;
+  credencial: LoteCredencial;
+  lote_origen_id: string | null;
+  confirmado_en: Date | null;
+  creado_en: Date;
+  actualizado_en: Date;
+}
+
+export interface LoteItemRecord {
+  id: string;
+  lote_id: string;
+  client_item_id: string;
+  estado: LoteItemEstado;
+  payload: Record<string, unknown>;
+  operacion: OperacionLote | null;
+  resultado: unknown | null;
+  error_code: string | null;
+  intentos: number;
+  proximo_intento_en: Date;
+  creado_en: Date;
+  actualizado_en: Date;
+}
+
+export interface CreateLoteItemInput {
+  client_item_id: string;
+  payload: Record<string, unknown>;
+}
+
+export interface CreateLoteInput {
+  tipo: LoteTipo;
+  clientLoteId: string;
+  confirmadoEn: Date | null;
+  loteOrigenId: string | null;
+  credencial: LoteCredencial;
+  items: readonly CreateLoteItemInput[];
+}
+
+export interface CreateLoteResult {
+  lote: LoteRecord;
+  /** `false` cuando el `client_lote_id` ya existia: se devuelve el original. */
+  created: boolean;
+}
+
+/** Un item reclamado por el worker junto con su lote. */
+export interface LoteJob {
+  lote: LoteRecord;
+  item: LoteItemRecord;
+}
+
+export interface ReintentoLoteResult {
+  lote: LoteRecord;
+  reintentados: number;
+}
+
+export interface CancelarLoteResult {
+  lote: LoteRecord;
+  omitidos: number;
+}
+
+/**
+ * Cola de servidor (I22). Pg implementa `FOR UPDATE SKIP LOCKED`; la version en
+ * memoria replica la misma maquina de estados para `verify:fast`.
+ */
+export interface LoteRepository {
+  create(input: CreateLoteInput): Promise<CreateLoteResult>;
+  findByClientId(clientLoteId: string): Promise<LoteRecord | null>;
+  get(id: string): Promise<LoteRecord | null>;
+  list(limit: number): Promise<LoteRecord[]>;
+  items(loteId: string): Promise<LoteItemRecord[]>;
+  getItem(id: string): Promise<LoteItemRecord | null>;
+
+  /** Reclama el siguiente PENDIENTE vencido, marcandolo PROCESANDO. */
+  claimNext(leaseSegundos: number): Promise<LoteJob | null>;
+  completeItem(itemId: string, resultado: unknown): Promise<LoteRecord | null>;
+  failItem(itemId: string, errorCode: string, maxIntentos: number): Promise<LoteRecord | null>;
+  omitirItem(itemId: string, resultado?: unknown): Promise<LoteRecord | null>;
+  /** Devuelve a PENDIENTE los `PROCESANDO` cuyo lease vencio (intentos + 1). */
+  releaseExpiredLeases(leaseSegundos: number): Promise<number>;
+
+  reintentar(loteId: string, reintentables: readonly string[]): Promise<ReintentoLoteResult | null>;
+  cancelar(loteId: string): Promise<CancelarLoteResult | null>;
+}
+
+/**
+ * Fan-out de progreso. Pg publica con `pg_notify` y escucha un `LISTEN`; la
+ * version en memoria entrega en el mismo proceso. Ambos filtran por lote.
+ */
+export interface LoteEvents {
+  publish(evento: LoteProgresoEvento): Promise<void>;
+  subscribe(loteId: string, listener: (evento: LoteProgresoEvento) => void): Promise<() => void>;
+  close(): Promise<void>;
 }
 
 /** Reexports para que los repositorios no dependan de `shared` en cada archivo. */

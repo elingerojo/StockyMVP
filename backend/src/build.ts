@@ -13,6 +13,9 @@ import {
 import { FakeCatalogRepository } from './repos/catalog-fake';
 import { PgCatalogRepository } from './repos/catalog-pg';
 import { PgCandidateRepository, PgCaptureRepository, PgInventoryRepository } from './repos/pg';
+import { MemoryLoteEvents, PgLoteEvents } from './repos/lotes-events';
+import { MemoryLoteRepository } from './repos/lotes-fake';
+import { PgLoteRepository } from './repos/lotes-pg';
 import { createObjectStorage } from './storage';
 import { createVisionClient } from './vision/factory';
 import { ModelPairGuard } from './vision/pair';
@@ -32,6 +35,7 @@ export function buildDeps(config: AppConfig): BuiltApp {
 
   if (config.databaseUrl) {
     const pool: Pool = createPool(config.databaseUrl);
+    const loteEvents = new PgLoteEvents(pool);
     return {
       deps: {
         config,
@@ -45,14 +49,18 @@ export function buildDeps(config: AppConfig): BuiltApp {
         vision,
         modelPair: new ModelPairGuard({ config, db: pool, vision }),
         experience: new ExperienceService(),
+        lotes: new PgLoteRepository(pool),
+        loteEvents,
       },
       close: async () => {
+        await loteEvents.close();
         await pool.end();
       },
     };
   }
 
   const fakeCatalog = new FakeCatalogRepository();
+  const loteEvents = new MemoryLoteEvents();
   return {
     deps: {
       config,
@@ -66,7 +74,11 @@ export function buildDeps(config: AppConfig): BuiltApp {
       vision,
       modelPair: new ModelPairGuard({ config, db: null, vision }),
       experience: new ExperienceService(),
+      lotes: new MemoryLoteRepository(loteEvents),
+      loteEvents,
     },
-    close: async () => undefined,
+    close: async () => {
+      await loteEvents.close();
+    },
   };
 }

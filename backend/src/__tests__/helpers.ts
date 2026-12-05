@@ -9,11 +9,14 @@ import {
   MemoryCaptureRepository,
 } from '../repos/fake';
 import { FakeCatalogRepository } from '../repos/catalog-fake';
+import { MemoryLoteEvents } from '../repos/lotes-events';
+import { MemoryLoteRepository } from '../repos/lotes-fake';
 import { FakeObjectStorage } from '../storage/fake';
 import { MemorySessionStore } from '../auth/store-memory';
 import { ExperienceService } from '../experience';
 import { FakeVisionClient } from '../vision/fake';
 import { ModelPairGuard } from '../vision/pair';
+import type { LoteEvents, LoteRepository } from '../repos/types';
 
 export const PHOTO = Buffer.from('stocky-test-photo');
 
@@ -45,6 +48,8 @@ export interface TestContext {
   storage: FakeObjectStorage;
   store: MemorySessionStore;
   experience: ExperienceService;
+  lotes: LoteRepository;
+  loteEvents: LoteEvents;
 }
 
 export function buildTestApp(overrides: Record<string, string> = {}): TestContext {
@@ -57,6 +62,8 @@ export function buildTestApp(overrides: Record<string, string> = {}): TestContex
   const store = new MemorySessionStore();
   const experience = new ExperienceService('principiante');
   const vision = new FakeVisionClient();
+  const loteEvents = new MemoryLoteEvents();
+  const lotes = new MemoryLoteRepository(loteEvents);
   const deps: AppDeps = {
     config,
     db: null,
@@ -69,9 +76,23 @@ export function buildTestApp(overrides: Record<string, string> = {}): TestContex
     vision,
     modelPair: new ModelPairGuard({ config, db: null, vision }),
     experience,
+    lotes,
+    loteEvents,
   };
   const app = createApp(deps);
-  return { app, deps, candidate, inventory, captures, catalog, storage, store, experience };
+  return {
+    app,
+    deps,
+    candidate,
+    inventory,
+    captures,
+    catalog,
+    storage,
+    store,
+    experience,
+    lotes,
+    loteEvents,
+  };
 }
 
 export function cookieFrom(res: { headers: Record<string, unknown> }): string {

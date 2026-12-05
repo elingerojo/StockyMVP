@@ -5,8 +5,13 @@ import type {
   EstadoCicloVida,
   FeedbackResultado,
   FaltanteKey,
+  LoteCredencial,
+  LoteEstado,
+  LoteItemEstado,
+  LoteTipo,
   Motivo,
   NivelExperiencia,
+  OperacionLote,
   Salida,
 } from './constants';
 
@@ -253,4 +258,69 @@ export interface MergeProductosResponse {
   producto_id: string;
   skus_movidos: number;
   productos_eliminados: string[];
+}
+
+// ---------------------------------------------------------------------------
+// F6.5 — lotes, worker y SSE
+// ---------------------------------------------------------------------------
+
+/** Un lote tal como lo devuelve `GET /lotes` y `GET /lotes/:id`. */
+export interface LoteApi {
+  id: string;
+  client_lote_id: string;
+  tipo: LoteTipo;
+  estado: LoteEstado;
+  total: number;
+  procesados: number;
+  exitosos: number;
+  fallidos: number;
+  /** Procedencia al encolar, no autorizacion (00 §8). */
+  credencial: LoteCredencial;
+  lote_origen_id: string | null;
+  confirmado_en: string | null;
+  creado_en: string;
+  actualizado_en: string;
+}
+
+/** Un item de lote con su payload y su resultado ya resuelto. */
+export interface LoteItemApi {
+  id: string;
+  lote_id: string;
+  client_item_id: string;
+  estado: LoteItemEstado;
+  operacion: OperacionLote | null;
+  payload: Record<string, unknown>;
+  resultado: unknown;
+  error_code: string | null;
+  intentos: number;
+  proximo_intento_en: string | null;
+  creado_en: string;
+  actualizado_en: string;
+}
+
+/** `POST /lotes` responde `202` con esta forma, sin mantener la conexion. */
+export interface LoteCreateResponse {
+  lote_id: string;
+  estado: LoteEstado;
+  total: number;
+}
+
+export interface LoteListResponse {
+  lotes: LoteApi[];
+}
+
+export interface LoteItemsResponse {
+  lote_id: string;
+  items: LoteItemApi[];
+}
+
+/** Progreso que viaja por `GET /lotes/:id/eventos` (SSE) y como respaldo. */
+export interface LoteProgresoEvento {
+  lote_id: string;
+  estado: LoteEstado;
+  total: number;
+  procesados: number;
+  exitosos: number;
+  fallidos: number;
+  actualizado_en: string;
 }

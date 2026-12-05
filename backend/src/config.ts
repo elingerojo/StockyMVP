@@ -25,6 +25,17 @@ export interface AppConfig {
   corsOrigins: string[];
   loteMaxItems: number;
   capturaRetencionDias: number;
+  /** F6.5: ritmo del latido SSE y espera del worker cuando la cola esta vacia. */
+  sseHeartbeatMs: number;
+  workerPollMs: number;
+  /** Un item `PROCESANDO` mas viejo que esto vuelve a `PENDIENTE` (lease). */
+  workerLeaseSeg: number;
+  /** Consumidores concurrentes; el plan fija 1–2 (00 §9). */
+  workerConcurrency: number;
+  /** Intentos maximos de un codigo reintentable antes de quedar `ERROR`. */
+  workerMaxIntentos: number;
+  /** Retencion de lotes cerrados; no toca capturas ni movimientos (F7). */
+  loteRetencionDias: number;
   visionUrl: string | null;
   /** Timeout por intento contra `/internal/embed`; cubre el despertar de vision. */
   visionTimeoutMs: number;
@@ -90,6 +101,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     corsOrigins: readOrigins(env.CORS_ORIGIN),
     loteMaxItems: readInt(env.LOTE_MAX_ITEMS, 5),
     capturaRetencionDias: readInt(env.CAPTURA_RETENCION_DIAS, 30),
+    sseHeartbeatMs: readInt(env.SSE_HEARTBEAT_MS, 15_000),
+    workerPollMs: readInt(env.WORKER_POLL_MS, 1_000),
+    workerLeaseSeg: readInt(env.WORKER_LEASE_SEG, 120),
+    workerConcurrency: readInt(env.WORKER_CONCURRENCY, 1),
+    workerMaxIntentos: readInt(env.WORKER_MAX_INTENTOS, 3),
+    loteRetencionDias: readInt(env.LOTE_RETENCION_DIAS, 30),
     visionUrl: env.VISION_URL && env.VISION_URL.trim() !== '' ? env.VISION_URL : null,
     visionTimeoutMs: readInt(env.VISION_TIMEOUT_MS, 30_000),
     presetSessionHeader: env.PRESET_SESSION_HEADER ?? 'x-session-id',

@@ -272,6 +272,8 @@ export class MemoryCaptureRepository implements CaptureRepository {
     const record: CaptureRecord = {
       ...input,
       id: randomUUID(),
+      sku_id: input.sku_id ?? null,
+      lote_item_id: input.lote_item_id ?? null,
       creado_en: new Date(),
       latencia_ms: input.latencia_ms ?? null,
     };

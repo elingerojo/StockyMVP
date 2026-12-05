@@ -1,5 +1,4 @@
-import { randomUUID } from 'node:crypto';
-import { Router, type Request } from 'express';
+import { Router } from 'express';
 import {
   productoCreateSchema,
   productoMergeSchema,
@@ -13,17 +12,13 @@ import {
 import type { AppDeps } from '../deps';
 import { apiError } from '../errors';
 import { requireElevation, requireSession } from '../auth/middleware';
-import { graduateKey } from '../storage';
+import { discardCopies, prepareAnalyses } from '../catalog/prepare';
 import type { ReferenceAnalysis, SkuListRow } from '../repos/types';
 
 function paramId(value: string | string[] | undefined, code: 'NO_ENCONTRADO' = 'NO_ENCONTRADO'): string {
   const raw = Array.isArray(value) ? value[0] : value;
   if (!raw) throw apiError(code);
   return raw;
-}
-
-function requestId(req: Request): string {
-  return req.request_id;
 }
 
 async function resolveCategoria(
@@ -68,69 +63,6 @@ async function resolveUnidad(deps: AppDeps, unidadId: string | undefined): Promi
   return (await deps.catalogRepo.defaultUnidad()).id;
 }
 
-interface PreparedAnalyses {
-  analyses: ReferenceAnalysis[];
-  copiedKeys: string[];
-}
-
-/**
- * Cada foto se analiza una vez con el par activo y se gradúa a `catalogo/`
- * antes de la transacción. Si algo falla, las copias se retiran: no queda
- * producto, sku, foto ni referencia huérfanos.
- */
-async function prepareAnalyses(
-  deps: AppDeps,
-  req: Request,
-  fotoIds: readonly string[],
-): Promise<PreparedAnalyses> {
-  const analyses: ReferenceAnalysis[] = [];
-  const copiedKeys: string[] = [];
-  if (fotoIds.length === 0) return { analyses, copiedKeys };
-
-  try {
-    await deps.modelPair.ensure();
-
-    for (const fotoId of fotoIds) {
-      const foto = await deps.catalogRepo.getFoto(fotoId);
-      if (!foto) throw apiError('REFERENCIA_INEXISTENTE', 'foto inexistente');
-      const object = await deps.storage.get(foto.bucket_key);
-      if (!object) throw apiError('REFERENCIA_INEXISTENTE', 'objeto de foto inexistente');
-
-      const analysis = await deps.vision.analyze({ bytes: object.bytes, mime: object.mime });
-      if (!analysis.calidad.aceptable) {
-        throw apiError('IMAGEN_INVALIDA', 'calidad insuficiente');
-      }
-
-      let catalogoKey: string | null = null;
-      if (!foto.permanente) {
-        catalogoKey = graduateKey(deps.config.r2Prefix, foto.bucket_key, randomUUID());
-        await deps.storage.copy(foto.bucket_key, catalogoKey);
-        copiedKeys.push(catalogoKey);
-      }
-
-      analyses.push({
-        fotoId,
-        catalogoKey,
-        embedding: analysis.embedding,
-        colorLab: analysis.colorLab,
-        recorteKey: analysis.recorteKey ?? null,
-        calidad: analysis.calidad,
-      });
-    }
-  } catch (error) {
-    console.error(`[${requestId(req)}] alta: ${(error as Error).message}`);
-    await discardCopies(deps, copiedKeys);
-    throw error;
-  }
-  return { analyses, copiedKeys };
-}
-
-async function discardCopies(deps: AppDeps, keys: readonly string[]): Promise<void> {
-  for (const key of keys) {
-    await deps.storage.delete(key).catch(() => undefined);
-  }
-}
-
 /** `POST /productos` y `POST /productos/:id/skus` (F4). */
 export function productosRouter(deps: AppDeps): Router {
   const router = Router();
@@ -145,7 +77,7 @@ export function productosRouter(deps: AppDeps): Router {
       body.ubicacion_nombres,
     );
 
-    const prepared = await prepareAnalyses(deps, req, body.foto_ids);
+    const prepared = await prepareAnalyses(deps, body.foto_ids, req.request_id);
     try {
       const result = await deps.catalogRepo.createProducto({
         nombre: body.nombre,
@@ -186,7 +118,7 @@ export function productosRouter(deps: AppDeps): Router {
       body.ubicacion_ids,
       body.ubicacion_nombres,
     );
-    const prepared = await prepareAnalyses(deps, req, body.foto_ids);
+    const prepared = await prepareAnalyses(deps, body.foto_ids, req.request_id);
     try {
       const result = await deps.catalogRepo.addSku({
         productoId,
@@ -221,7 +153,7 @@ export function productosRouter(deps: AppDeps): Router {
       body.ubicacion_ids,
       body.ubicacion_nombres,
     );
-    const prepared = await prepareAnalyses(deps, req, body.foto_ids);
+    const prepared = await prepareAnalyses(deps, body.foto_ids, req.request_id);
     try {
       const result = await deps.catalogRepo.addSku({
         productoId: body.producto_id,
@@ -270,7 +202,7 @@ export function productosRouter(deps: AppDeps): Router {
 
     const unidadId = body.unidad_id ? await resolveUnidad(deps, body.unidad_id) : undefined;
     const prepared = body.foto_ids?.length
-      ? await prepareAnalyses(deps, req, body.foto_ids)
+      ? await prepareAnalyses(deps, body.foto_ids, req.request_id)
       : { analyses: [] as ReferenceAnalysis[], copiedKeys: [] as string[] };
     try {
       const result = await deps.catalogRepo.patchSku(skuId, {

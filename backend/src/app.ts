@@ -12,6 +12,7 @@ import { catalogosRouter } from './routes/catalogos';
 import { productosRouter } from './routes/productos';
 import { stockRouter } from './routes/stock';
 import { metricsRouter } from './routes/metrics';
+import { lotesRouter } from './routes/lotes';
 
 export function createApp(deps: AppDeps): Express {
   const app = express();
@@ -31,6 +32,7 @@ export function createApp(deps: AppDeps): Express {
   app.use('/api/v1', catalogosRouter(deps));
   app.use('/api/v1', productosRouter(deps));
   app.use('/api/v1', stockRouter(deps));
+  app.use('/api/v1', lotesRouter(deps));
   app.use('/api/v1', metricsRouter(deps));
 
   // GET /files/:token only exists with R2_MODE=fake (F4).
