@@ -56,8 +56,8 @@ class Settings:
     embed_file: str | None
     seg_repo: str | None
     embed_repo: str | None
-    seg_filename: str
-    embed_filename: str
+    seg_filename: str | None
+    embed_filename: str | None
     seg_url: str | None
     embed_url: str | None
     seg_sha256: str | None
@@ -110,8 +110,10 @@ def load_settings() -> Settings:
         embed_file=os.getenv("EMBED_FILE") or None,
         seg_repo=os.getenv("SEG_REPO") or None,
         embed_repo=os.getenv("EMBED_REPO") or None,
-        seg_filename=_read_text("SEG_FILENAME", "model.onnx"),
-        embed_filename=_read_text("EMBED_FILENAME", "model.onnx"),
+        # Vacio por defecto: si no esta definido, manda SEG_FILE/EMBED_FILE,
+        # que puede ser el nombre o la ruta dentro del repo de Hugging Face.
+        seg_filename=os.getenv("SEG_FILENAME") or None,
+        embed_filename=os.getenv("EMBED_FILENAME") or None,
         seg_url=os.getenv("SEG_URL") or None,
         embed_url=os.getenv("EMBED_URL") or None,
         seg_sha256=os.getenv("SEG_SHA256") or None,

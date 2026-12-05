@@ -172,16 +172,20 @@ verify:full: linea base y contrato de F1 verificados (transaccion revertida).
   `#808080`.
 - `app/embedding.py`: `DevEmbedder` (rejilla RGB 16×16), `HeuristicEmbedder`
   (gris 24×32) y `OnnxEmbedder` (DINOv3 ViT-B/16); todos normalizan L2.
-- `app/weights.py`: resolución local/URL/Hugging Face y **checksum obligatorio**;
-  sin checksum el backend `onnx` no carga.
+- `app/weights.py`: resolución local/URL/Hugging Face; `SEG_FILE`/`EMBED_FILE`
+  pueden ser la ruta dentro del repo, el checksum sale de `*_SHA256` o del
+  SHA-256 LFS publicado por el repo, y los sidecars `model.onnx_data` se
+  descargan y verifican. Sin checksum verificable el backend `onnx` no carga.
 - `app/pipeline.py`: decodifica, mide calidad, rechaza temprano, segmenta,
   embebe y firma color; conserva latencias por etapa.
 - `app/main.py`: `lifespan` carga una vez; `/health`, `/ready` (503 hasta cargar,
   publica `model_pair` y backends) y `/internal/embed` con errores estables
   `IMAGE_INVALID` (422), `VISION_NOT_READY` (503) y `ACCESO_PUBLICO_NO_PERMITIDO`
   (403). La guarda de dominio público sigue vigente.
-- `requirements.txt` agrega `python-multipart`, `numpy` y `pillow`;
-  `requirements-models.txt` agrega `onnxruntime` y `huggingface_hub`.
+- `requirements.txt` es autocontenido (Railpack solo copia ese archivo):
+  runtime + `onnxruntime` + `huggingface_hub`. `requirements-dev.txt` sigue
+  delgado (sin modelos) y `requirements-runtime.txt`/`requirements-models.txt`
+  documentan las dos capas.
 - `tests/`: 29 pruebas (color, calidad, segmentación, embedding, contrato y
   salud). `test_contract.py` fija la misma forma JSON para `heuristic` y `dev`;
   `onnx` se prueba en `dev` con pesos.

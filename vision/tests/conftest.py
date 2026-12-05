@@ -1,4 +1,4 @@
-"""Imagenes sinteticas para las pruebas del servicio de vision."""
+"""Utilidades comunes para las pruebas del servicio de vision."""
 
 from __future__ import annotations
 

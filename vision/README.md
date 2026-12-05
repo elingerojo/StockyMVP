@@ -80,9 +80,13 @@ coinciden (I12).
 
 `weights.py` resuelve cada peso en este orden: archivo local (`SEG_FILE` /
 `EMBED_FILE`), descarga directa (`SEG_URL` / `EMBED_URL`) o `huggingface_hub`
-(`SEG_REPO` / `EMBED_REPO` + `SEG_FILENAME` / `EMBED_FILENAME`). En todos los
-casos exige `SEG_SHA256` / `EMBED_SHA256` y verifica antes de cargar; sin
-checksum el servicio queda en 503.
+(`SEG_REPO` / `EMBED_REPO`). `SEG_FILE` / `EMBED_FILE` también pueden ser la
+ruta dentro del repo, por ejemplo `BEN2_Base.onnx` o `onnx/model.onnx`.
+
+El checksum sale de `SEG_SHA256` / `EMBED_SHA256` cuando está definido; si no,
+se usa el SHA-256 LFS que el propio repo publica en su metadata. Un `.onnx` con
+datos externos (`model.onnx_data`) descarga y verifica también el sidecar. Sin
+checksum verificable el servicio queda en 503.
 
 ## Local
 
