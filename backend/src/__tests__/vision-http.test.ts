@@ -110,6 +110,21 @@ describe('HttpVisionClient.analyze', () => {
     expect(servidor.pedidos()).toBe(2);
   });
 
+  it('mapea un 422 IMAGE_INVALID a IMAGEN_INVALIDA sin reintentar', async () => {
+    const servidor = await arrancar(() => ({
+      status: 422,
+      body: { error: 'IMAGE_INVALID', message: 'calidad insuficiente' },
+    }));
+    const client = new HttpVisionClient(servidor.url);
+
+    const error = await capturarError(client.analyze(FOTO));
+
+    expect(
+      isApiError(error) && error.code === 'IMAGEN_INVALIDA' && error.status === 422,
+    ).toBe(true);
+    expect(servidor.pedidos()).toBe(1);
+  });
+
   it('no reintenta un 403 de acceso publico', async () => {
     const servidor = await arrancar(() => ({
       status: 403,
@@ -155,6 +170,35 @@ describe('HttpVisionClient.analyze', () => {
 });
 
 describe('HttpVisionClient.health', () => {
+  it('lee el par de modelos y los backends de /ready', async () => {
+    const servidor = await arrancar(() => ({
+      status: 200,
+      body: {
+        status: 'ready',
+        segmentacion: 'onnx',
+        embedding: 'onnx',
+        model_pair: {
+          nombre: 'dino_v3_vitb16_ben2',
+          seg_model_id: 'PramaLLC/BEN2',
+          seg_input_size: 1024,
+          seg_quant: 'fp32',
+          embed_model_id: 'onnx-community/dinov3',
+          embed_dim: 768,
+          embed_pooling: 'cls',
+        },
+      },
+    }));
+    const client = new HttpVisionClient(servidor.url);
+
+    const health = await client.health();
+
+    expect(health.ready).toBe(true);
+    expect(health.segmentacion).toBe('onnx');
+    expect(health.embedding).toBe('onnx');
+    expect(health.modelPair?.nombre).toBe('dino_v3_vitb16_ben2');
+    expect(health.modelPair?.embed_dim).toBe(768);
+  });
+
   it('un 503 en /ready sigue siendo alcanzable', async () => {
     const servidor = await arrancar(() => ({ status: 503, body: { status: 'not_ready' } }));
     const client = new HttpVisionClient(servidor.url);

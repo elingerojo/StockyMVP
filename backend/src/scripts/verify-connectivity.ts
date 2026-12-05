@@ -99,7 +99,7 @@ async function main(): Promise<void> {
     vision.error
       ? `sin respuesta (${vision.error})`
       : `enlace=${vision.body?.reachable === true ? 'ok' : 'roto'} estado=${visionStatus}` +
-        (visionStatus === 'not_ready' ? ' (esperado hasta F3: sin pesos)' : ''),
+        (visionStatus === 'not_ready' ? ' (vision sin modelos cargados)' : ''),
   );
 
   const pair = await get(origin, '/health/model-pair');

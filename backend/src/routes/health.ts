@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import type { AppDeps } from '../deps';
 import { redactSecrets } from '../env-load';
+import { ACTIVE_PAIR_SQL, pairMismatch, type ActivePairRow } from '../vision/pair';
 
 /**
  * Health group: public, status and code only, never data. It is the platform
@@ -49,16 +50,38 @@ export function healthRouter(deps: AppDeps): Router {
 
   router.get('/health/model-pair', async (_req, res) => {
     const health = await deps.vision.health();
+    if (!health.reachable) {
+      res.status(503).json({ status: 'unreachable' });
+      return;
+    }
+    if (!health.ready) {
+      res.status(503).json({ status: 'not_ready' });
+      return;
+    }
+    // El servicio debe declarar el par que produce; sin par no hay comparacion.
+    // En modo fake no existe par real que alinear, asi que la sonda no falla.
+    if (!health.modelPair) {
+      const fake = deps.config.visionMode !== 'live';
+      res.status(fake ? 200 : 503).json({ status: fake ? 'ok' : 'sin_par', modo: 'fake' });
+      return;
+    }
     if (!deps.db) {
-      res.status(health.ready ? 200 : 503).json({ status: health.ready ? 'ok' : 'not_ready' });
+      res.status(200).json({ status: 'ok', par: health.modelPair.nombre, modo: 'fake' });
       return;
     }
     try {
-      const result = await deps.db.query<{ nombre: string }>(
-        `SELECT nombre FROM modelos_vision WHERE activo LIMIT 1`,
-      );
-      const aligned = Boolean(result.rows[0]) && health.ready;
-      res.status(aligned ? 200 : 503).json({ status: aligned ? 'ok' : 'misaligned' });
+      const result = await deps.db.query<ActivePairRow>(ACTIVE_PAIR_SQL);
+      const row = result.rows[0];
+      if (!row) {
+        res.status(503).json({ status: 'misaligned', campo: 'activo' });
+        return;
+      }
+      const field = pairMismatch(row, health.modelPair);
+      if (field) {
+        res.status(503).json({ status: 'misaligned', campo: field });
+        return;
+      }
+      res.status(200).json({ status: 'ok', par: health.modelPair.nombre });
     } catch {
       res.status(503).json({ status: 'error' });
     }

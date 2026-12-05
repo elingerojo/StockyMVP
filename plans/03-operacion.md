@@ -135,6 +135,15 @@ El Worker no reescribe `Set-Cookie` ni cabeceras de autenticación (§5.1).
 | `WORKER_POLL_MS`, `WORKER_LEASE_SEG` | — | valores de `dev` | valores de producción |
 | `SSE_HEARTBEAT_MS` | — | valor de `dev` | valor de producción |
 
+Para el backend `onnx` de F3 se añaden: `SEG_FILE` y `EMBED_FILE` (ruta local de
+los pesos), `SEG_URL` y `EMBED_URL` (descarga directa), `SEG_REPO` y `EMBED_REPO`
+(descarga vía `huggingface_hub`), `SEG_SHA256` y `EMBED_SHA256` (**obligatorios**
+para cargar: sin checksum el servicio queda en 503), `SEG_FILENAME` y
+`EMBED_FILENAME`. El par declarado en `/ready` se ajusta con
+`VISION_MODEL_PAIR_NAME`, `VISION_SEG_INPUT_SIZE`, `VISION_SEG_QUANT`,
+`VISION_EMBED_DIM` y `VISION_EMBED_POOLING`, y debe coincidir con la fila activa
+de `modelos_vision`.
+
 `VISION_TIMEOUT_MS` es el timeout por intento contra `/internal/embed`, y existe
 porque `vision` duerme: el primer llamado después del reposo paga el despertar.
 Se reintenta **una sola vez** y solo ante un fallo transitorio (502, 503, 504 o
@@ -218,7 +227,7 @@ No hay procedimiento de restauración en el MVP (D28): sin dump propio, sin simu
 | F0 | 1–7 | `verify:fast` | local | `npm run verify:fast` |
 | F1 | 1–14 | `verify:fast` + `verify:full` | local + `dev` | `npm run verify:fast`; `npm run verify:full` |
 | F2 | 1–14 | `verify:fast` + `verify:full` | local + `dev` | `npm run verify:fast`; `npm run verify:full` |
-| F3 | 1–7 | `verify:full` | `dev` | `npm run verify:full` |
+| F3 | 1–7 | `verify:full` | `dev` | `npm run verify:full`; `npm run vision:shift` |
 | F4 | 1–13 | `verify:full` | `dev` | `npm run verify:full` |
 | F5 | 1–11 | `verify:full` | `dev` | `npm run verify:full` |
 | F6 | 1–7 | `verify:fast` + `verify:full` | local + `dev` | `npm run verify:fast`; `npm run verify:full` |

@@ -27,6 +27,7 @@
     "verify:full": "tsx backend/src/scripts/verify-full.ts",
     "verify:smoke": "tsx backend/src/scripts/verify-smoke.ts",
     "verify:connectivity": "tsx backend/src/scripts/verify-connectivity.ts",
+    "vision:shift": "tsx backend/src/scripts/vision-shift.ts",
     "vision:dev": "node scripts/vision.mjs dev",
     "vision:test": "node scripts/vision.mjs test",
     "iac:typecheck": "tsc --noEmit --strict --target ES2022 --module ESNext --moduleResolution Bundler --skipLibCheck .railway/railway.ts",

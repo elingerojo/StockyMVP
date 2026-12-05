@@ -329,12 +329,13 @@ interface CaptureDbRow {
   foto_id: string | null;
   parametros_version: number;
   presentacion_version: number;
+  latencia_ms: unknown;
   creado_en: Date;
 }
 
 const CAPTURE_COLUMNS = `id, client_captura_id, decision, motivo, salida, embedding::text AS embedding,
   color_lab::text AS color_lab, scores, metricas, foto_id, parametros_version,
-  presentacion_version, creado_en`;
+  presentacion_version, latencia_ms, creado_en`;
 
 function mapCapture(row: CaptureDbRow): CaptureRecord {
   return {
@@ -350,6 +351,7 @@ function mapCapture(row: CaptureDbRow): CaptureRecord {
     foto_id: row.foto_id,
     parametros_version: row.parametros_version,
     presentacion_version: row.presentacion_version,
+    latencia_ms: row.latencia_ms,
     creado_en: row.creado_en,
   };
 }
@@ -364,8 +366,9 @@ export class PgCaptureRepository implements CaptureRepository {
       const result = await this.pool.query<CaptureDbRow>(
         `INSERT INTO capturas
            (client_captura_id, decision, motivo, salida, embedding, color_lab, scores,
-            metricas, foto_id, parametros_version, presentacion_version)
-         VALUES ($1, $2, $3, $4, $5::halfvec, $6::vector, $7::jsonb, $8::jsonb, $9, $10, $11)
+            metricas, foto_id, parametros_version, presentacion_version, latencia_ms)
+         VALUES ($1, $2, $3, $4, $5::halfvec, $6::vector, $7::jsonb, $8::jsonb, $9, $10, $11,
+                 $12::jsonb)
          RETURNING ${CAPTURE_COLUMNS}`,
         [
           input.client_captura_id,
@@ -379,6 +382,7 @@ export class PgCaptureRepository implements CaptureRepository {
           input.foto_id,
           input.parametros_version,
           input.presentacion_version,
+          input.latencia_ms === undefined ? null : JSON.stringify(input.latencia_ms),
         ],
       );
       const row = result.rows[0];

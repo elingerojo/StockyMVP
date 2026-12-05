@@ -236,7 +236,12 @@ export class MemoryCaptureRepository implements CaptureRepository {
       const existing = this.captures.get(existingId);
       if (existing) return existing;
     }
-    const record: CaptureRecord = { ...input, id: randomUUID(), creado_en: new Date() };
+    const record: CaptureRecord = {
+      ...input,
+      id: randomUUID(),
+      creado_en: new Date(),
+      latencia_ms: input.latencia_ms ?? null,
+    };
     this.captures.set(record.id, record);
     this.byClient.set(record.client_captura_id, record.id);
     return record;

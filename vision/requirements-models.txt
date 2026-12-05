@@ -1,0 +1,6 @@
+# Backend `onnx` (F3 en adelante). Se instala aparte para que el ambiente local
+# delgado (backends `heuristic`/`dev`) no arrastre ~200 MB de runtime.
+#   pip install -r requirements-models.txt
+-r requirements.txt
+onnxruntime>=1.19,<2
+huggingface_hub>=0.26,<1

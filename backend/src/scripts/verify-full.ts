@@ -3,8 +3,10 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Pool, PoolClient } from 'pg';
 import { loadDotEnv, redactSecrets } from '../env-load';
-import { loadConfig } from '../config';
+import { loadConfig, type AppConfig } from '../config';
 import { createPool } from '../db';
+import { HttpVisionClient } from '../vision/http';
+import { ACTIVE_PAIR_SQL, pairMismatch, type ActivePairRow } from '../vision/pair';
 import { BASELINE_FILE } from './baseline';
 
 /**
@@ -265,6 +267,110 @@ async function checkConstraints(client: PoolClient, checks: Check[]): Promise<vo
   );
 }
 
+/**
+ * F3: el contrato de vision contra el servicio real de `dev`.
+ *
+ * - `VISION_MODE=fake`: no se ejerce el contrato ONNX y se declara; el gate
+ *   local sigue sirviendo para F1/F2.
+ * - `VISION_MODE=live`: exige `/ready`, un par publicado, que `dev` corra con
+ *   `onnx`, que la fila activa de `modelos_vision` coincida y que una imagen
+ *   sintetica devuelva 768d normalizado, CIELAB y calidad. Es la aceptacion 7
+ *   de F3: al cerrar la fase, `verify:full` ejerce el contrato ONNX.
+ */
+function syntheticPpm(size = 128): Buffer {
+  const header = Buffer.from(`P6\n${size} ${size}\n255\n`, 'ascii');
+  const body = Buffer.alloc(size * size * 3);
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const offset = (y * size + x) * 3;
+      const checker = ((x >> 3) + (y >> 3)) % 2 === 0 ? 40 : 200;
+      body[offset] = checker;
+      body[offset + 1] = (x * 2) % 256;
+      body[offset + 2] = (y * 2) % 256;
+    }
+  }
+  return Buffer.concat([header, body]);
+}
+
+async function checkVision(pool: Pool, config: AppConfig, checks: Check[]): Promise<void> {
+  if (config.visionMode !== 'live') {
+    addCheck(
+      checks,
+      'vision contrato',
+      true,
+      'fake: contrato ONNX no ejercido (se exige al cerrar F3 en dev)',
+    );
+    return;
+  }
+  if (!config.visionUrl) {
+    addCheck(checks, 'vision url', false, 'VISION_MODE=live requiere VISION_URL');
+    return;
+  }
+
+  const vision = new HttpVisionClient(config.visionUrl, config.visionTimeoutMs);
+  const health = await vision.health();
+  if (!health.reachable) {
+    addCheck(checks, 'vision alcanzable', false, 'sin respuesta por la red privada');
+    return;
+  }
+  addCheck(checks, 'vision alcanzable', true, 'responde /ready');
+  addCheck(checks, 'vision lista', health.ready, health.ready ? 'ready' : 'not_ready');
+  addCheck(
+    checks,
+    'vision backends onnx',
+    health.segmentacion === 'onnx' && health.embedding === 'onnx',
+    `${health.segmentacion ?? 'n/d'}/${health.embedding ?? 'n/d'}`,
+  );
+
+  if (health.modelPair) {
+    const result = await pool.query<ActivePairRow>(ACTIVE_PAIR_SQL);
+    const active = result.rows[0];
+    if (!active) {
+      addCheck(checks, 'vision par vs db', false, 'sin fila activa en modelos_vision');
+    } else {
+      const field = pairMismatch(active, health.modelPair);
+      addCheck(
+        checks,
+        'vision par vs db',
+        !field,
+        field ? `desalineado en ${field}` : `coincide (${health.modelPair.nombre})`,
+      );
+    }
+  } else {
+    addCheck(checks, 'vision par vs db', false, 'vision no publica model_pair');
+  }
+
+  try {
+    const analysis = await vision.analyze({
+      bytes: syntheticPpm(),
+      mime: 'image/x-portable-pixmap',
+    });
+    const norm = l2Norm(analysis.embedding);
+    addCheck(
+      checks,
+      'vision contrato embedding',
+      analysis.embedding.length === 768 && Math.abs(norm - 1) <= NORM_TOLERANCE,
+      `len=${analysis.embedding.length} |norma-1|=${Math.abs(norm - 1).toExponential(2)}`,
+    );
+    const colorOk =
+      analysis.colorLab.length === 3 && analysis.colorLab.every((value) => Number.isFinite(value));
+    addCheck(checks, 'vision contrato color', colorOk, `lab=${analysis.colorLab.join(',')}`);
+    addCheck(
+      checks,
+      'vision contrato calidad',
+      analysis.calidad.aceptable,
+      `laplaciano=${analysis.calidad.laplaciano} brillo=${analysis.calidad.brillo}`,
+    );
+  } catch (error) {
+    addCheck(
+      checks,
+      'vision contrato embedding',
+      false,
+      redactSecrets(error instanceof Error ? error.message : String(error)),
+    );
+  }
+}
+
 async function main(): Promise<void> {
   loadDotEnv();
   const config = loadConfig();
@@ -293,6 +399,7 @@ async function main(): Promise<void> {
       await client.query('ROLLBACK').catch(() => undefined);
       client.release();
     }
+    await checkVision(pool, config, checks);
   } finally {
     await pool.end();
   }
@@ -307,7 +414,9 @@ async function main(): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  console.log('verify:full: linea base y contrato de F1 verificados (transaccion revertida).');
+  console.log(
+    'verify:full: linea base, contrato de F1 y contrato de vision de F3 verificados.',
+  );
 }
 
 main().catch((error: unknown) => {

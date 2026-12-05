@@ -105,6 +105,8 @@ export interface CaptureRecord {
   foto_id: string | null;
   parametros_version: number;
   presentacion_version: number;
+  /** F3: p50/p95 por etapa se leen de aqui (GET /metrics/latencies). */
+  latencia_ms: unknown | null;
   creado_en: Date;
 }
 
@@ -120,6 +122,7 @@ export interface CreateCaptureInput {
   foto_id: string | null;
   parametros_version: number;
   presentacion_version: number;
+  latencia_ms?: unknown;
 }
 
 export interface FeedbackRecord {

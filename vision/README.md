@@ -1,38 +1,83 @@
 # Servicio de vision
 
 Python 3.12 + FastAPI. Ver [`plans/00-referencia.md`](../plans/00-referencia.md) §5 y
-[`plans/03-operacion.md`](../plans/03-operacion.md) §4.
+[`plans/03-operacion.md`](../plans/03-operacion.md) §4 y §7.
 
 **No es un workspace npm.** Los workspaces del repo son `shared`, `backend` y
 `frontend`; este servicio vive aparte con su propio `requirements.txt` y se
 verifica con `pytest`, no con `tsc`.
-
-## Por que Python
-
-Es el stack que funciono rapido en Railway: el proceso arranca con `uvicorn`,
-carga los modelos una sola vez en el `lifespan` y no necesita compilacion. El
-plan no lo cambia por otro lenguaje; F0 lo corrige solo en el sentido de dejar
-de llamarlo "workspace npm".
 
 ## Superficie
 
 | Ruta | Metodo | Proposito |
 |---|---|---|
 | `/health` | GET | salud del proceso, 200 siempre. Es el healthcheck del servicio |
-| `/ready` | GET | disponibilidad de inferencia; 503 hasta que los backends carguen |
-| `/internal/embed` | POST | segmentacion + embedding 768d + firma CIELAB |
+| `/ready` | GET | disponibilidad de inferencia y par de modelos; 503 hasta cargar |
+| `/internal/embed` | POST | segmentacion + embedding 768d normalizado L2 + firma CIELAB |
 
 No publica superficie de producto: `api` y `worker` lo alcanzan solo por la red
 privada (`stockyvision.railway.internal`). No tiene dominio publico, y el
-arranque no debe exponer uno.
+arranque no debe exponer uno: si detecta `RAILWAY_PUBLIC_DOMAIN`, responde 403 en
+`/internal/embed` y nunca se declara listo.
 
-## Estado en F0
+## F3: inferencia real
 
-`/internal/embed` responde **501** a proposito. La segmentacion (BEN2) y el
-embedding (DINOv3 ViT-B/16 768d) se cargan en el `lifespan` a partir de F3; hasta
-entonces los backends `heuristic` y `dev` de `.env.example.vision` responden sin
-pesos y `/ready` queda en 200. Devolver un vector vacio seria peor que un 501:
-un cliente no puede confundirlo con una identificacion valida.
+Los modelos se cargan **una sola vez** en el `lifespan`. El backend se elige por
+variable de entorno:
+
+| Backend | Segmentacion | Embedding | Pesos |
+|---|---|---|---|
+| `heuristic` | separacion por color del borde (Otsu) | rejilla de grises suavizada | no |
+| `dev` | separacion por color del borde (Otsu) | rejilla RGB determinista | no |
+| `onnx` | BEN2 | DINOv3 ViT-B/16 768d | si, verificados por checksum |
+
+`heuristic` y `dev` comparten el **mismo contrato JSON** que `onnx`: 768 floats
+normalizados L2, `color_lab` de 3 componentes y `calidad` con `laplaciano`,
+`brillo` y `aceptable`. El contrato se prueba en `tests/test_contract.py`; el
+contenido del vector es del backend, la forma no cambia.
+
+### Contrato `POST /internal/embed`
+
+Multipart con el campo `photo`. Respuesta 200:
+
+```json
+{
+  "embedding": [0.1, "..."],
+  "color_lab": [52.3, 40.1, 12.0],
+  "calidad": { "laplaciano": 120.5, "brillo": 0.48, "aceptable": true },
+  "recorte_key": null,
+  "latencia_ms": { "decode": 3.1, "segmentacion": 1.2, "embedding": 0.8, "total": 5.6 }
+}
+```
+
+Errores estables:
+
+| Codigo | HTTP | Cuando |
+|---|---|---|
+| `IMAGE_INVALID` | 422 | imagen ilegible, demasiado grande o sin calidad |
+| `VISION_NOT_READY` | 503 | los backends no estan cargados |
+| `ACCESO_PUBLICO_NO_PERMITIDO` | 403 | el servicio tiene dominio publico |
+| `VISION_ERROR` | 500 | fallo inesperado de inferencia |
+
+El pixel no se registra en logs y el vector no viaja en el cuerpo de error.
+
+### `/ready` y par de modelos
+
+`/ready` publica `status`, `segmentacion`, `embedding` y `model_pair`. `api`
+compara ese par con la fila activa de `modelos_vision` en
+`GET /health/model-pair` y rechaza la captura con 503 antes de inferir si no
+coinciden (I12).
+
+## Pesos
+
+`requirements.txt` instala solo lo necesario para `heuristic`/`dev`.
+`requirements-models.txt` agrega `onnxruntime` y `huggingface_hub`.
+
+`weights.py` resuelve cada peso en este orden: archivo local (`SEG_FILE` /
+`EMBED_FILE`), descarga directa (`SEG_URL` / `EMBED_URL`) o `huggingface_hub`
+(`SEG_REPO` / `EMBED_REPO` + `SEG_FILENAME` / `EMBED_FILENAME`). En todos los
+casos exige `SEG_SHA256` / `EMBED_SHA256` y verifica antes de cargar; sin
+checksum el servicio queda en 503.
 
 ## Local
 
@@ -46,6 +91,9 @@ python -m venv .venv
 
 O desde la raiz: `npm run vision:test` y `npm run vision:dev`.
 
+Para el backend `onnx` en local hace falta `requirements-models.txt` y los pesos.
+El ambiente delgado **no** los necesita: `heuristic`/`dev` corren sin red.
+
 ## Despliegue
 
 Railway lo construye con Railpack (detecta `requirements.txt`) y arranca con el
@@ -57,4 +105,4 @@ uvicorn app.main:app --host 0.0.0.0 --port $PORT
 
 El servicio permite dormir (`sleepApplication: true`): despierta con la primera
 peticion, que es lo que conviene a un backend de inferencia sin trafico
-constante.
+constante. `/ready` queda en 503 mientras recarga.

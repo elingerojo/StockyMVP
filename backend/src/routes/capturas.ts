@@ -22,6 +22,10 @@ const upload = multer({
   limits: { fileSize: 15 * 1024 * 1024 },
 });
 
+function elapsedMs(startedAt: number): number {
+  return Math.max(0, Math.round(Date.now() - startedAt));
+}
+
 function roundedMetricas(metricas: Metricas): Metricas {
   return {
     s1: round4(metricas.s1),
@@ -97,25 +101,53 @@ export function capturasRouter(deps: AppDeps): Router {
       throw apiError('VALIDACION', 'foto requerida');
     }
 
-    const analysis = await deps.vision.analyze({
-      bytes: file.buffer,
-      mime: file.mimetype || 'application/octet-stream',
-    });
+    const totalStartedAt = Date.now();
+
+    // F3: el par declarado por vision debe coincidir con la fila activa de
+    // modelos_vision antes de gastar inferencia. El request_id queda en el log
+    // para poder cruzar el 503 con la peticion que lo provoco.
+    try {
+      await deps.modelPair.ensure();
+    } catch (error) {
+      const motivo = error instanceof Error ? error.message : 'par de modelos desalineado';
+      console.error(`[${req.request_id}] vision: ${motivo}`);
+      throw error;
+    }
+
+    const visionStartedAt = Date.now();
+    let analysis;
+    try {
+      analysis = await deps.vision.analyze({
+        bytes: file.buffer,
+        mime: file.mimetype || 'application/octet-stream',
+      });
+    } catch (error) {
+      const motivo = error instanceof Error ? error.message : 'fallo de vision';
+      console.error(`[${req.request_id}] vision: ${motivo}`);
+      throw error;
+    }
+    const visionMs = elapsedMs(visionStartedAt);
+
     if (!analysis.calidad.aceptable) {
+      console.error(`[${req.request_id}] vision: IMAGEN_INVALIDA`);
       throw apiError('IMAGEN_INVALIDA', 'calidad insuficiente');
     }
 
+    const searchStartedAt = Date.now();
     const neighbors = await deps.candidateRepo.search(analysis.embedding, analysis.colorLab, {
       categoriaId,
       topK: DECISION_PARAMETERS.topK,
       topVecinosPorNivel: DECISION_PARAMETERS.topVecinosPorNivel,
     });
+    const searchMs = elapsedMs(searchStartedAt);
 
+    const decisionStartedAt = Date.now();
     const decision = decide({
       embedding: analysis.embedding,
       colorLab: analysis.colorLab,
       neighbors,
     });
+    const decisionMs = elapsedMs(decisionStartedAt);
 
     const capture = await deps.captureRepo.create({
       client_captura_id: clientCapturaId,
@@ -129,6 +161,12 @@ export function capturasRouter(deps: AppDeps): Router {
       foto_id: null,
       parametros_version: DECISION_PARAMETERS.version,
       presentacion_version: PRESENTACION_VERSION,
+      latencia_ms: {
+        vision: visionMs,
+        busqueda: searchMs,
+        decision: decisionMs,
+        total: elapsedMs(totalStartedAt),
+      },
     });
 
     res.status(201).json(buildResponse(capture, deps.experience.flags()));

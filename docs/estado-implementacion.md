@@ -16,7 +16,7 @@ existe en el repositorio** para no deducirlo de nuevo.
 | **F0** | Completa | Monorepo `shared`/`backend`/`frontend`, `vision/` Python aparte, scripts raíz, `GET /health`, PWA shell, aprovisionamiento `dev` y `verify:connectivity` |
 | **F1** | **Completa y verificada** | Línea base aplicada dos veces en Neon `dev`; `verify:full` en verde el 2026-12-05; allowlist de superficie; auth completa; contrato compartido consumido por backend y frontend |
 | **F2** | **Completa (local, `fake`)** | Visión `fake` determinista, motor de decisión v4, `POST /capturas`, drilldown, feedback, `GET /capturas`, `POST /fotos` y `GET /files/:token` fake; pantalla de resultado conmutada por `salida` en la PWA y tabla de presentación compartida con su test |
-| **F3** | **Siguiente, no iniciada** | `vision/app/main.py` sigue siendo el stub de F0: `/internal/embed` responde 501. El cliente HTTP con timeout/reintento ya existe |
+| **F3** | **Implementada en código; cierre de gate pendiente de `onnx` en `dev`** | Visión real con backends `heuristic`/`dev`/`onnx`, contrato `/internal/embed`, calidad y CIELAB, par de modelos en `/ready`, guard de alineación en `api`, `latencia_ms` + `GET /metrics/latencies`, `verify:full` con contrato de visión y `npm run vision:shift` |
 | **F4–F10** | Pendientes | Ver [`plans/02-fases.md`](../plans/02-fases.md) |
 
 ## F0 — Esqueleto y aprovisionamiento
@@ -157,25 +157,64 @@ verify:full: linea base y contrato de F1 verificados (transaccion revertida).
 > pantalla muestra esa situación explícitamente; el operador nunca queda sin
 > salida porque `derivado` está siempre disponible.
 
-## F3 — Visión real (siguiente)
+## F3 — Visión real (implementada en código)
 
-Lo que ya está y **no** debe rehacerse:
+### Servicio Python (`vision/`)
 
-- `backend/src/vision/types.ts`, `http.ts`, `fake.ts`, `factory.ts`: contrato
-  `analyze`/`health`, timeout por intento, un reintento ante 502/503/504 o
-  conexión cortada, y `health()` que distingue `reachable` de `ready`.
-- `backend/src/routes/health.ts` publica `/health/vision` y `/health/model-pair`.
-- `backend/src/__tests__/vision-http.test.ts` fija la política de reintentos.
+- `app/config.py`: snapshot de ambiente con límites, calidad y **par de modelos**
+  (`VISION_MODEL_PAIR_NAME`, `SEG_REPO`, `EMBED_REPO`, `VISION_EMBED_DIM`...).
+- `app/color.py`: sRGB → CIELAB D65; el color se promedia en sRGB y se convierte
+  una sola vez.
+- `app/quality.py`: varianza del Laplaciano 4-vecinos y brillo normalizado;
+  `evaluar_quality` devuelve `{laplaciano, brillo, aceptable}`.
+- `app/segmentation.py`: `HeuristicSegmenter` (fondo por borde + Otsu) y
+  `OnnxSegmenter` (BEN2). Ambos recortan al objeto y rellenan el fondo con
+  `#808080`.
+- `app/embedding.py`: `DevEmbedder` (rejilla RGB 16×16), `HeuristicEmbedder`
+  (gris 24×32) y `OnnxEmbedder` (DINOv3 ViT-B/16); todos normalizan L2.
+- `app/weights.py`: resolución local/URL/Hugging Face y **checksum obligatorio**;
+  sin checksum el backend `onnx` no carga.
+- `app/pipeline.py`: decodifica, mide calidad, rechaza temprano, segmenta,
+  embebe y firma color; conserva latencias por etapa.
+- `app/main.py`: `lifespan` carga una vez; `/health`, `/ready` (503 hasta cargar,
+  publica `model_pair` y backends) y `/internal/embed` con errores estables
+  `IMAGE_INVALID` (422), `VISION_NOT_READY` (503) y `ACCESO_PUBLICO_NO_PERMITIDO`
+  (403). La guarda de dominio público sigue vigente.
+- `requirements.txt` agrega `python-multipart`, `numpy` y `pillow`;
+  `requirements-models.txt` agrega `onnxruntime` y `huggingface_hub`.
+- `tests/`: 29 pruebas (color, calidad, segmentación, embedding, contrato y
+  salud). `test_contract.py` fija la misma forma JSON para `heuristic` y `dev`;
+  `onnx` se prueba en `dev` con pesos.
 
-Lo que falta:
+### Backend
 
-- `vision/app/main.py` sigue en F0: `/internal/embed` responde **501**. Hay que
-  implementar segmentación, embedding 768d normalizado L2, CIELAB, calidad
-  (Laplaciano + brillo) y los backends `heuristic`/`dev`/`onnx`.
-- `/ready` debe exponer el par de modelos para que `api` compare la fila activa
-  de `modelos_vision` (hoy `/health/model-pair` solo comprueba que la fila exista
-  y que `ready` sea verdadero).
-- Empaquetado y descarga de pesos con checksum según `03 §7`.
+- `backend/src/vision/types.ts` y `http.ts`: `ModelPair`, backends de `/ready` y
+  mapeo de `422 IMAGE_INVALID` a `IMAGEN_INVALIDA` sin reintento.
+- `backend/src/vision/pair.ts`: `ModelPairGuard` compara los 7 campos del par con
+  la fila activa de `modelos_vision`, cachea el éxito y **no** cachea el fallo.
+- `POST /capturas` ejecuta el guard antes de inferir, registra `request_id` en el
+  log ante un par desalineado o un fallo de visión, y guarda `latencia_ms`
+  (`vision`, `busqueda`, `decision`, `total`).
+- `GET /metrics/latencies` (elevada): p50/p95 por etapa e
+  `inferencias_por_dia` contadas desde `capturas.latencia_ms` (sin cuota).
+  `por_ruta` queda vacío hasta la instrumentación HTTP de F7.
+- `GET /health/model-pair` compara el par publicado por `vision` con la fila
+  activa y responde 503 `misaligned` con el campo culpable.
+- `verify:full` añade `checkVision`: en `VISION_MODE=live` exige `/ready`, par
+  publicado, backends `onnx`, coincidencia con la base y una imagen PPM sintética
+  con embedding 768d normalizado, CIELAB y calidad. En `fake` lo declara omitido.
+- `npm run vision:shift`: informe **solo lectura** de `s1`, `gap` y `delta_e` por
+  nivel contra la versión anterior de parámetros; no escribe ni cambia umbrales.
+- `verify:fast` queda en **86 pruebas**.
+
+### Pendiente para cerrar el gate de F3
+
+1. Desplegar `vision` de `dev` con `VISION_SEGMENTATION_BACKEND=onnx`,
+   `VISION_EMBEDDING_BACKEND=onnx`, `SEG_FILE`/`EMBED_FILE` y sus `*_SHA256`.
+2. Verificar `/ready` en 200 y `GET /health/model-pair` en 200 desde `api`.
+3. Correr `npm run verify:full` contra Neon `dev`: debe mostrar
+   `vision backends onnx` y `vision par vs db` en verde.
+4. `npm run verify:connectivity` debe pasar de `not_ready` a `estado=ok`.
 
 ## Convenciones que las siguientes fases deben respetar
 

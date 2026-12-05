@@ -8,6 +8,7 @@ import { authRouter } from './routes/auth';
 import { healthRouter } from './routes/health';
 import { capturasRouter } from './routes/capturas';
 import { MemoryPhotoStore, filesRouter, fotosRouter } from './routes/fotos';
+import { metricsRouter } from './routes/metrics';
 
 export function createApp(deps: AppDeps): Express {
   const app = express();
@@ -26,6 +27,7 @@ export function createApp(deps: AppDeps): Express {
   app.use('/api/v1', authRouter(deps.sessionStore, deps.config));
   app.use('/api/v1', capturasRouter(deps));
   app.use('/api/v1', fotosRouter(deps, photoStore));
+  app.use('/api/v1', metricsRouter(deps));
 
   // GET /files/:token only exists with R2_MODE=fake (F4).
   if (deps.config.r2Mode === 'fake') {

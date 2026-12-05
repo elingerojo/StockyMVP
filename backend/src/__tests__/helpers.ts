@@ -11,6 +11,7 @@ import {
 import { MemorySessionStore } from '../auth/store-memory';
 import { ExperienceService } from '../experience';
 import { FakeVisionClient } from '../vision/fake';
+import { ModelPairGuard } from '../vision/pair';
 
 export const PHOTO = Buffer.from('stocky-test-photo');
 
@@ -49,6 +50,7 @@ export function buildTestApp(overrides: Record<string, string> = {}): TestContex
   const captures = new MemoryCaptureRepository();
   const store = new MemorySessionStore();
   const experience = new ExperienceService('principiante');
+  const vision = new FakeVisionClient();
   const deps: AppDeps = {
     config,
     db: null,
@@ -56,7 +58,8 @@ export function buildTestApp(overrides: Record<string, string> = {}): TestContex
     captureRepo: captures,
     inventoryRepo: inventory,
     sessionStore: store,
-    vision: new FakeVisionClient(),
+    vision,
+    modelPair: new ModelPairGuard({ config, db: null, vision }),
     experience,
   };
   const app = createApp(deps);

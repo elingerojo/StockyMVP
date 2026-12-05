@@ -8,6 +8,7 @@ import type {
   InventoryRepository,
 } from './repos/types';
 import type { VisionClient } from './vision/types';
+import type { ModelPairGuard } from './vision/pair';
 
 export interface AppDeps {
   config: AppConfig;
@@ -17,5 +18,7 @@ export interface AppDeps {
   inventoryRepo: InventoryRepository;
   sessionStore: SessionStore;
   vision: VisionClient;
+  /** F3: compara el par declarado por vision con la fila activa. */
+  modelPair: ModelPairGuard;
   experience: ExperienceService;
 }

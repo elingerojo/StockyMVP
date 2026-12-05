@@ -12,6 +12,7 @@ import {
 } from './repos/fake';
 import { PgCandidateRepository, PgCaptureRepository, PgInventoryRepository } from './repos/pg';
 import { createVisionClient } from './vision/factory';
+import { ModelPairGuard } from './vision/pair';
 
 export interface BuiltApp {
   deps: AppDeps;
@@ -36,6 +37,7 @@ export function buildDeps(config: AppConfig): BuiltApp {
         inventoryRepo: new PgInventoryRepository(pool),
         sessionStore: new PgSessionStore(pool),
         vision,
+        modelPair: new ModelPairGuard({ config, db: pool, vision }),
         experience: new ExperienceService(),
       },
       close: async () => {
@@ -53,6 +55,7 @@ export function buildDeps(config: AppConfig): BuiltApp {
       inventoryRepo: new FakeInventoryRepository(),
       sessionStore: new MemorySessionStore(),
       vision,
+      modelPair: new ModelPairGuard({ config, db: null, vision }),
       experience: new ExperienceService(),
     },
     close: async () => undefined,
