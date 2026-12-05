@@ -22,7 +22,8 @@ existe en el repositorio** para no deducirlo de nuevo.
 | **F6** | **Completa (local y `dev`)** | Cola IndexedDB con captura, movimiento y foto de Bandeja; política pura en `shared`; backoff y reconciliación; Bandeja con tope `LOTE_MAX_ITEMS`, selección múltiple y descarte explícito; Service Worker del shell cacheado; e2e de Playwright en verde en local y contra `dev` (aceptación 7) |
 | **F6.5** | **Completa (local y `fake`)** | `POST /lotes` 202 idempotente, cola `lotes`/`lote_items` con `SKIP LOCKED` en Pg y espejo en memoria, procesador de capturas y de efectos D13, worker con lease/reintentos, SSE con `pg_notify` y respaldo `GET /lotes/:id`, Bandeja que envía por lote y cola de revisión angular |
 | **F7** | **Completa y verificada en `dev`** | Auditoría con Top-12 por nivel y pendientes de triage, `GET /metrics/latencies` con p50/p95 por ruta, barrido de ciclo de vida, lotes y `tmp/`, purga de huérfanos por prefijo, `POST /maintenance/purge`, `npm run purge -- --informe` y pantalla de auditoría |
-| **F8–F10** | Pendientes | Ver [`plans/02-fases.md`](../plans/02-fases.md) |
+| **F8** | **Completa (local, `fake`)** | Nivel persistente en `configuracion`, preset por `x-session-id`, actividad y promoción P1, `GET/PUT /experience`, `/experience/preset`, `/experience/history`, `/experience/activity`, `autoguardados` CRUD, borradores con promover/archivar/completar y shell `/admin` con nivel, historial, catálogo, inventario, pendientes y aparatos |
+| **F9–F10** | Pendientes | Ver [`plans/02-fases.md`](../plans/02-fases.md) |
 
 ## F0 — Esqueleto y aprovisionamiento
 
@@ -616,6 +617,69 @@ orquesta [`scripts/e2e-dev.mjs`](../scripts/e2e-dev.mjs).
   de forma temporal, revoca y borra todo en `finally`, y nunca imprime tokens.
 - La app descarta `foto_id` barridos con `depurarFotoIds`; el cableado al
   formulario de autoguardado llega con la ruta de `autoguardados` de F8.
+
+## F8 — Niveles de experiencia y administración (cerrada en local)
+
+### Lo agregado
+
+- `backend/src/experience.ts`: `ExperienceService` con nivel persistente
+  (`configuracion.nivel_experiencia`), cifras de promoción
+  (`configuracion.nivel_promocion`, default 5/20/20/1), actividad acumulada
+  (`nivel_actividad`), preset por `x-session-id` y historial
+  (`nivel_experiencia_historial`). Sin base corre en memoria para
+  `verify:fast`; con Pool escribe las mismas tablas. `evaluarPromocion` es
+  pura y `registrarActividad` promueve a `intermedio` con
+  `origen = p1_automatico` y `rol = sistema` cuando se cumplen las tres cifras.
+- `backend/src/routes/experience.ts`: `GET /experience`, `PUT /experience`
+  (elevada; `selector_autorizado`), `PUT /experience/preset` (session),
+  `GET /experience/history` (elevada) y `POST /experience/activity`. El preset
+  se limpia en `POST /auth/salir` y nunca cambia el persistente.
+- `backend/src/repos/autoguardado.ts`: `Memory/PgAutoguardadoRepository`.
+  `backend/src/routes/autoguardados.ts`: `GET/POST/PATCH/DELETE`
+  `/autoguardados`, con sesión de dispositivo. Es el formulario de alta en
+  curso, compartido entre la app y `/admin`; no es un borrador de catálogo.
+- Actividad automática: una captura resuelta suma `capturas`, cada alta o
+  variante suma `altas` y abrir una ficha suma `consultas`. Nunca bloquea la
+  respuesta.
+- Autorización de borradores: `PATCH /skus/:id` pasa a `session` en la
+  superficie y el handler exige elevación cuando el SKU ya no es `BORRADOR`.
+  Completar un borrador y promoverlo van con sesión de dispositivo; editar un
+  `ACTIVO`, fusionar y purgar siguen exigiendo `ADMIN_PIN`.
+- Frontend: `api.ts` gana experiencia, preset, actividad, historial,
+  autoguardado, promoción, dispositivos, invitaciones y fusión; manda
+  `x-session-id` desde `sessionStorage` en las rutas que cambian `flags`.
+  `borradores.component.ts` lista los `BORRADOR` con antigüedad y permite
+  promover, archivar y añadir foto; se usa en la app y en `/admin`.
+  `admin.component.ts` es el shell `/admin` con pestañas de nivel (actividad,
+  cifras de P1, preset, historial), catálogo (borradores y fusión), inventario,
+  pendientes (auditoría) y aparatos (invitación de 72 h y expulsión).
+  `alta.component.ts` guarda y restaura el formulario en `autoguardados` y lo
+  marca `aplicado` al guardar.
+
+### Reglas que quedan fijas
+
+- El nivel persistente solo lo escribe la sesión elevada. El preset de pestaña
+  no toca el persistente ni el historial y expira al cerrar sesión.
+- Un bloqueo por nivel responde `NIVEL_INSUFICIENTE`, nunca un `403` de
+  permisos; los lotes se habilitan desde `intermedio`.
+- P1 se lee de `configuracion.nivel_promocion`, no de constantes duplicadas.
+- Un borrador no aparece en identificación, no admite movimientos y su única
+  salida a `ACTIVO` es `POST /skus/:id/promover` con `faltantes` vacío.
+- El autoguardado es efímero y no participa en identificación ni stock.
+
+### Resultado del gate
+
+- `npm run verify:fast`: **160 pruebas** (8 nuevas en
+  [`experience.test.ts`](../backend/src/__tests__/experience.test.ts)) y
+  typecheck en los tres workspaces.
+- `npm run build --workspace @stocky/frontend`: `ng build` valida las
+  plantillas de `admin.component.ts`, `borradores.component.ts` y del
+  autoguardado en `alta.component.ts`.
+- `npm run verify:full` en verde contra Neon `dev`: **32 comprobaciones**, sin
+  cambios en el contrato de F1–F7.
+- La matriz de superficie cambió en un solo punto: `PATCH /skus/:id` es
+  `session` y el handler eleva para un SKU ya `ACTIVO`; el resto de la matriz
+  de 00 §3 sigue igual.
 
 ## Convenciones que las siguientes fases deben respetar
 
