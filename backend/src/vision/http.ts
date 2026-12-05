@@ -1,6 +1,12 @@
 import { apiError } from '../errors';
 import type { VisionAnalysis, VisionClient, VisionHealth } from './types';
 
+/**
+ * Un contenedor dormido (serverless) tarda en despertar, asi que la sonda de
+ * salud espera mas que una peticion normal antes de darse por vencida.
+ */
+const HEALTH_TIMEOUT_MS = 15_000;
+
 interface EmbedResponse {
   embedding: number[];
   color_lab: [number, number, number];
@@ -44,10 +50,14 @@ export class HttpVisionClient implements VisionClient {
 
   async health(): Promise<VisionHealth> {
     try {
-      const response = await fetch(`${this.baseUrl}/ready`);
-      return { ok: response.ok, ready: response.ok, backend: 'http' };
+      const response = await fetch(`${this.baseUrl}/ready`, {
+        signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
+      });
+      // Cualquier respuesta prueba que el enlace privado funciona; 503 solo
+      // significa que aun no hay pesos cargados.
+      return { ok: response.ok, ready: response.ok, reachable: true, backend: 'http' };
     } catch {
-      return { ok: false, ready: false, backend: 'http' };
+      return { ok: false, ready: false, reachable: false, backend: 'http' };
     }
   }
 }

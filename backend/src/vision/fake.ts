@@ -50,6 +50,6 @@ export class FakeVisionClient implements VisionClient {
   }
 
   async health(): Promise<VisionHealth> {
-    return { ok: true, ready: true, backend: 'fake' };
+    return { ok: true, ready: true, reachable: true, backend: 'fake' };
   }
 }

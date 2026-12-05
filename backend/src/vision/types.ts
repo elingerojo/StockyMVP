@@ -12,6 +12,12 @@ export interface VisionAnalysis {
 export interface VisionHealth {
   ok: boolean;
   ready: boolean;
+  /**
+   * La red privada respondio, aunque sea con 503. Es la pregunta de
+   * conectividad (F0) y es distinta de `ready`: sin pesos cargados el
+   * servicio contesta 503 y sigue siendo alcanzable hasta F3.
+   */
+  reachable: boolean;
   backend?: string;
 }
 

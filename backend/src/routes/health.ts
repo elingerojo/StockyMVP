@@ -39,9 +39,12 @@ export function healthRouter(deps: AppDeps): Router {
 
   router.get('/health/vision', async (_req, res) => {
     const health = await deps.vision.health();
+    // `unreachable` means the private link is broken; `not_ready` means it
+    // answered and only the models are missing (expected until F3).
+    const status = !health.reachable ? 'unreachable' : health.ready ? 'ok' : 'not_ready';
     res
       .status(health.ready ? 200 : 503)
-      .json({ status: health.ready ? 'ok' : 'not_ready', backend: health.backend });
+      .json({ status, backend: health.backend, reachable: health.reachable });
   });
 
   router.get('/health/model-pair', async (_req, res) => {
