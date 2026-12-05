@@ -1,0 +1,53 @@
+import { Router } from 'express';
+import type { AppDeps } from '../deps';
+
+/**
+ * Health group: public, status and code only, never data. It is the platform
+ * probe, so the session middleware excludes it (03 §5.1).
+ */
+export function healthRouter(deps: AppDeps): Router {
+  const router = Router();
+
+  router.get('/health', (_req, res) => {
+    res.status(200).json({ status: 'ok', service: 'api', environment: deps.config.nodeEnv });
+  });
+
+  router.get('/health/db', async (_req, res) => {
+    if (!deps.db) {
+      res.status(200).json({ status: 'ok', mode: 'fake' });
+      return;
+    }
+    try {
+      await deps.db.query('SELECT 1');
+      res.status(200).json({ status: 'ok' });
+    } catch {
+      res.status(503).json({ status: 'error' });
+    }
+  });
+
+  router.get('/health/vision', async (_req, res) => {
+    const health = await deps.vision.health();
+    res
+      .status(health.ready ? 200 : 503)
+      .json({ status: health.ready ? 'ok' : 'not_ready', backend: health.backend });
+  });
+
+  router.get('/health/model-pair', async (_req, res) => {
+    const health = await deps.vision.health();
+    if (!deps.db) {
+      res.status(health.ready ? 200 : 503).json({ status: health.ready ? 'ok' : 'not_ready' });
+      return;
+    }
+    try {
+      const result = await deps.db.query<{ nombre: string }>(
+        `SELECT nombre FROM modelos_vision WHERE activo LIMIT 1`,
+      );
+      const aligned = Boolean(result.rows[0]) && health.ready;
+      res.status(aligned ? 200 : 503).json({ status: aligned ? 'ok' : 'misaligned' });
+    } catch {
+      res.status(503).json({ status: 'error' });
+    }
+  });
+
+  return router;
+}

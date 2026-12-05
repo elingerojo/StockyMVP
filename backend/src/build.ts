@@ -1,0 +1,60 @@
+import type { Pool } from 'pg';
+import type { AppConfig } from './config';
+import type { AppDeps } from './deps';
+import { createPool } from './db';
+import { MemorySessionStore } from './auth/store-memory';
+import { PgSessionStore } from './auth/store-pg';
+import { ExperienceService } from './experience';
+import {
+  FakeCandidateRepository,
+  FakeInventoryRepository,
+  MemoryCaptureRepository,
+} from './repos/fake';
+import { PgCandidateRepository, PgCaptureRepository, PgInventoryRepository } from './repos/pg';
+import { createVisionClient } from './vision/factory';
+
+export interface BuiltApp {
+  deps: AppDeps;
+  close(): Promise<void>;
+}
+
+/**
+ * Thin local (no DATABASE_URL) wires in-memory fakes; anything with a
+ * DATABASE_URL uses raw Postgres repositories. Vision follows VISION_MODE.
+ */
+export function buildDeps(config: AppConfig): BuiltApp {
+  const vision = createVisionClient(config);
+
+  if (config.databaseUrl) {
+    const pool: Pool = createPool(config.databaseUrl);
+    return {
+      deps: {
+        config,
+        db: pool,
+        candidateRepo: new PgCandidateRepository(pool),
+        captureRepo: new PgCaptureRepository(pool),
+        inventoryRepo: new PgInventoryRepository(pool),
+        sessionStore: new PgSessionStore(pool),
+        vision,
+        experience: new ExperienceService(),
+      },
+      close: async () => {
+        await pool.end();
+      },
+    };
+  }
+
+  return {
+    deps: {
+      config,
+      db: null,
+      candidateRepo: new FakeCandidateRepository(),
+      captureRepo: new MemoryCaptureRepository(),
+      inventoryRepo: new FakeInventoryRepository(),
+      sessionStore: new MemorySessionStore(),
+      vision,
+      experience: new ExperienceService(),
+    },
+    close: async () => undefined,
+  };
+}

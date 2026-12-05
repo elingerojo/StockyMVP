@@ -1,0 +1,62 @@
+import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import { ZodError } from 'zod';
+import type { AppDeps } from './deps';
+import { isApiError } from './errors';
+import { corsMiddleware, requestIdMiddleware, sessionMiddleware } from './auth/middleware';
+import { authRouter } from './routes/auth';
+import { healthRouter } from './routes/health';
+import { capturasRouter } from './routes/capturas';
+import { MemoryPhotoStore, filesRouter, fotosRouter } from './routes/fotos';
+
+export function createApp(deps: AppDeps): Express {
+  const app = express();
+  app.disable('x-powered-by');
+
+  app.use(requestIdMiddleware());
+  app.use(corsMiddleware(deps.config.corsOrigins));
+  app.use(express.json({ limit: '1mb' }));
+  app.use(sessionMiddleware(deps.sessionStore, deps.config));
+
+  const photoStore = new MemoryPhotoStore();
+
+  app.use(healthRouter(deps));
+  app.use('/api/v1', authRouter(deps.sessionStore, deps.config));
+  app.use('/api/v1', capturasRouter(deps));
+  app.use('/api/v1', fotosRouter(deps, photoStore));
+
+  // GET /files/:token only exists with R2_MODE=fake (F4).
+  if (deps.config.r2Mode === 'fake') {
+    app.use(filesRouter(photoStore));
+  } else {
+    app.get('/files/:token', (req, res) => {
+      res.status(404).json({ code: 'NO_ENCONTRADO', request_id: req.request_id });
+    });
+  }
+
+  app.use((req, res) => {
+    res.status(404).json({ code: 'NO_ENCONTRADO', request_id: req.request_id });
+  });
+
+  app.use((error: unknown, req: Request, res: Response, _next: NextFunction) => {
+    if (isApiError(error)) {
+      res.status(error.status).json({
+        code: error.code,
+        request_id: req.request_id,
+        ...(error.details !== undefined ? { details: error.details } : {}),
+      });
+      return;
+    }
+    if (error instanceof ZodError) {
+      res.status(422).json({ code: 'VALIDACION', request_id: req.request_id, issues: error.issues });
+      return;
+    }
+    // Never log tokens, images or vectors.
+    console.error(
+      `[${req.request_id}] unhandled error`,
+      error instanceof Error ? error.message : 'unknown',
+    );
+    res.status(500).json({ code: 'ERROR_INTERNO', request_id: req.request_id });
+  });
+
+  return app;
+}

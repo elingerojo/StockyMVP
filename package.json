@@ -1,0 +1,31 @@
+{
+  "name": "stocky-mvp",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "StockyApp MVP — PWA de identificacion de inventario visual (una sola tienda)",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "shared",
+    "backend"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace @stocky/backend",
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspace @stocky/backend",
+    "e2e": "tsx backend/src/scripts/e2e-stub.ts",
+    "migrate": "tsx backend/src/scripts/migrate.ts",
+    "purge": "tsx backend/src/scripts/purge.ts",
+    "worker": "tsx backend/src/worker.ts",
+    "verify:fast": "npm run typecheck && npm run test",
+    "verify:full": "tsx backend/src/scripts/verify-full.ts",
+    "verify:smoke": "tsx backend/src/scripts/verify-smoke.ts"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

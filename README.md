@@ -1,0 +1,78 @@
+# StockyApp MVP
+
+PWA de identificacion de inventario visual para una sola tienda. Los documentos
+normativos viven en [`plans/`](plans/):
+
+- [`plans/00-referencia.md`](plans/00-referencia.md) — producto, contrato y reglas
+- [`plans/01-esquema-ddl.md`](plans/01-esquema-ddl.md) — esquema (unica fuente)
+- [`plans/02-fases.md`](plans/02-fases.md) — fases y gates
+- [`plans/03-operacion.md`](plans/03-operacion.md) — ambiente, variables y runbook
+
+## Alcance de esta entrega (local-first)
+
+Implementado y **verificado en local con `fake`** (gate `verify:fast`, sin red):
+
+- **F0 (local)**: monorepo con workspaces `shared` y `backend`, TypeScript estricto,
+  `.env.example*`, `.gitignore`, scripts raiz, `GET /health`.
+- **F1 (local)**: linea base SQL (`sql/migrations/001_baseline_v2.sql`), runner
+  `migrate` idempotente sin tabla de seguimiento, repositorios (Postgres y fakes),
+  autenticacion por invitacion/sesion de dispositivo/elevacion con `ADMIN_PIN`.
+- **F2 (local)**: `VisionClient` fake determinista (768d + CIELAB), motor de
+  decision con la cascada de 10 pasos y parametros `version: 4`, `POST /capturas`,
+  `drilldown`, `feedback`, `GET /capturas`, `POST /fotos` y `GET /files/:token` (fake).
+
+**Diferido a las siguientes iteraciones** (requiere servicios remotos o fase posterior):
+frontend Angular, servicio Python de vision real (F3), alta/fotos con R2 (F4),
+stock HTTP completo (F5), cola offline/SSE/lotes (F6/F6.5), purga (F7),
+experiencia/administracion (F8), endurecimiento (F9), e2e (F10).
+
+## Requisitos
+
+- Node **>= 24** (`engines.node`).
+- No hace falta base de datos para `verify:fast`.
+
+## Arranque local (thin local, todo fake)
+
+```cmd
+npm install
+npm run dev
+:: en otra terminal
+curl http://localhost:3000/health
+```
+
+`npm run dev` levanta la API en `:3000`. En modo local no hay `DATABASE_URL`,
+`R2_MODE=fake` y `VISION_MODE=fake`.
+
+## Gate rapido
+
+```cmd
+npm run verify:fast   :: typecheck + unitarias + contrato, sin red
+```
+
+## Scripts
+
+| Script | Uso |
+|---|---|
+| `npm run dev` | API en `:3000` (fake si no hay `DATABASE_URL`) |
+| `npm run typecheck` | TypeScript de todos los workspaces |
+| `npm test` | Vitest (backend) |
+| `npm run verify:fast` | typecheck + test |
+| `npm run migrate` | aplica la linea base; **requiere `DATABASE_URL`** |
+| `npm run verify:full` | migra y valida `dev`; falla rapido sin `DATABASE_URL` |
+| `npm run verify:smoke` | salud de produccion, solo lectura; requiere `API_ORIGIN` |
+| `npm run purge` / `npm run worker` | puntos de entrada (completos en fases posteriores) |
+| `npm run e2e` | se ejecuta dentro de `dev` (fases posteriores) |
+
+## Commits
+
+```cmd
+npm run verify:fast
+git add -A
+git commit -m "F0-F2: base local fake"
+git push   # cuando el remoto de GitHub exista
+```
+
+## Ver tambien
+
+- [`docs/remote-setup.md`](docs/remote-setup.md) — como enchufar Neon `dev`,
+  R2 `dev/`, Railway y Cloudflare, y por que cookies/CORS se validan en remoto.

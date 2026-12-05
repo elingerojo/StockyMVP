@@ -1,0 +1,19 @@
+# secrets and local data never enter history
+.env*
+!.env.example
+!.env.example.*
+.data/
+
+# dependencies and build output
+node_modules/
+dist/
+coverage/
+
+# playwright / test artifacts
+playwright-report/
+test-results/
+
+# logs and OS noise
+*.log
+.DS_Store
+Thumbs.db

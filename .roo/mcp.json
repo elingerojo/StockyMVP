@@ -1,0 +1,32 @@
+{
+	"mcpServers": {
+		"cloudflare-docs": {
+			"type": "streamable-http",
+			"url": "https://docs.mcp.cloudflare.com/mcp",
+			"alwaysAllow": [
+				"search_cloudflare_documentation"
+			]
+		},
+		"miro-remote": {
+			"command": "npx",
+			"args": [
+				"-y",
+				"mcp-remote",
+				"https://mcp.miro.com/"
+			],
+			"disabled": false,
+			"alwaysAllow": [
+				"canvas_get_canvas_composer_skill",
+				"space_list",
+				"user_who_am_i",
+				"content_search",
+				"board_create",
+				"canvas_load_format_skill",
+				"canvas_create_from_svg",
+				"canvas_update_from_svg",
+				"canvas_read_as_svg",
+				"canvas_search"
+			]
+		}
+	}
+}

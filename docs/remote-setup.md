@@ -1,0 +1,94 @@
+# Puesta en marcha remota (dev)
+
+Este documento cubre lo que **no** se puede ejecutar en el ambiente local
+delgado y como habilitarlo. La fuente normativa es
+[`plans/03-operacion.md`](../plans/03-operacion.md).
+
+## 1. Que corre local y que corre remoto
+
+| Componente | Local (fake) | Remoto (`dev`) |
+|---|---|---|
+| `api` | si (fake repos) | si |
+| `db` (Neon) | no (sin `DATABASE_URL`) | si |
+| `vision` | fake deterministico | servicio FastAPI real |
+| R2 | `fake` (mapa en memoria) | `dev/` |
+| Cookies `__Host-sesion` | solo header en pruebas | navegador real sobre HTTPS |
+| CORS | allowlist exacta local (puertos distintos) | mismo origen via Worker |
+| SSE / lotes | no | si |
+
+Regla del plan: `verify:fast` no usa red; `verify:full` exige `dev`.
+
+Por que cookies y CORS son remotos: `__Host-sesion` obliga a `Secure`, `Path=/`
+y prohibe `Domain`, asi que un navegador solo persiste la cookie sobre HTTPS en
+`dev`/produccion. En local el frontend y `api` usan puertos distintos, por eso
+el API acepta una allowlist exacta con credenciales (`CORS_ORIGIN`).
+
+## 2. Neon `dev` (siguiente paso inmediato)
+
+1. Copia `.env.example` a `.env` (no se versiona) o exporta variables en la shell.
+2. Define `DATABASE_URL` con la cadena de la rama `dev` de Neon.
+3. Aplica la linea base:
+
+```cmd
+npm run migrate
+```
+
+Es idempotente (reejecutar no falla ni duplica). Luego:
+
+```cmd
+npm run verify:full
+```
+
+`verify:full` falla rapido si falta `DATABASE_URL`. Con la base aplicada,
+`build.ts` cambia automaticamente a los repositorios Postgres y a
+`PgSessionStore`; no hay otro interruptor.
+
+## 3. R2 `dev/`
+
+- Bucket privado; objetos bajo `dev/tmp/` y `dev/catalogo/`.
+- Variables: `R2_MODE=live`, `R2_PREFIX=dev/`, `R2_BUCKET`, `R2_ENDPOINT`,
+  `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`.
+- `GET /files/:token` **no se monta** con `R2_MODE=live` (responde 404).
+
+## 4. Railway
+
+- `api`: 1 instancia, mantiene el listener de `pg_notify`.
+- `worker`: proceso aparte, misma imagen, `npm run worker`, `WORKER_CONCURRENCY=1`.
+- `vision`: CPU ~4 GB, modelos cargados una vez en `lifespan`; `/ready` en 503
+  hasta cargar.
+
+Variables por servicio en [`plans/03-operacion.md`](../plans/03-operacion.md) §5.
+
+## 5. Cloudflare Worker
+
+- Sirve el build de `frontend` como assets.
+- `API_ORIGIN` apunta al `api` de `dev`.
+- Proxy de `/api/*` con pass-through de `text/event-stream` (no bufferizar).
+- Regla de borde: cache `Bypass` para `/api/*` con "bypass cache on cookie".
+- No reescribe `Set-Cookie` ni cabeceras de autenticacion.
+
+## 6. GitHub y despliegue
+
+- Repo privado, rama `main`; `dev` despliega al hacer push, produccion a mano.
+- Flujo de trabajo acordado:
+  1. programar una fase/funcionalidad;
+  2. `npm run migrate` contra Neon `dev`;
+  3. `npm run verify:fast` hasta verde (fake);
+  4. commit + push;
+  5. despliegue automatico a Cloudflare y Railway;
+  6. pruebas de aceptacion;
+  7. retroalimentacion y siguiente incremento.
+
+## 7. Estado actual
+
+`GitHub`, `Railway`, `Cloudflare` y el frontend **no** estan configurados aun, por
+lo que F0 no cumple sus criterios 6–7 (aprovisionamiento y `git remote`). Esos
+criterios se cierran cuando existan esos servicios; nada de lo anterior bloquea
+`verify:fast`.
+
+## 8. Handoff sugerido
+
+1. Entrega de `DATABASE_URL` de Neon `dev` → `npm run migrate` + `npm run verify:full`.
+2. Crear repo privado GitHub y subir `main`.
+3. Aprovisionar Railway (`api`, `worker`, `vision`) y Cloudflare.
+4. Continuar con F3 (vision real) y F4 (alta, fotos, R2).

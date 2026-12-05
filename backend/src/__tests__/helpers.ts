@@ -1,0 +1,101 @@
+import request from 'supertest';
+import type { Express } from 'express';
+import { loadConfig, type AppConfig } from '../config';
+import { createApp } from '../app';
+import type { AppDeps } from '../deps';
+import {
+  FakeCandidateRepository,
+  FakeInventoryRepository,
+  MemoryCaptureRepository,
+} from '../repos/fake';
+import { MemorySessionStore } from '../auth/store-memory';
+import { ExperienceService } from '../experience';
+import { FakeVisionClient } from '../vision/fake';
+
+export const PHOTO = Buffer.from('stocky-test-photo');
+
+export function testConfig(overrides: Record<string, string> = {}): AppConfig {
+  const env: Record<string, string> = {
+    NODE_ENV: 'test',
+    ADMIN_PIN: 'dev-pin',
+    AUTH_MODE: 'fake',
+    R2_MODE: 'fake',
+    VISION_MODE: 'fake',
+    SESSION_COOKIE_NAME: '__Host-sesion',
+    SESSION_TTL_DIAS: '1',
+    ELEVACION_MIN: '15',
+    INVITACION_TTL_HORAS: '72',
+    CORS_ORIGIN: 'http://localhost:4200',
+    LOTE_MAX_ITEMS: '5',
+    ...overrides,
+  };
+  return loadConfig(env as unknown as NodeJS.ProcessEnv);
+}
+
+export interface TestContext {
+  app: Express;
+  deps: AppDeps;
+  candidate: FakeCandidateRepository;
+  inventory: FakeInventoryRepository;
+  captures: MemoryCaptureRepository;
+  store: MemorySessionStore;
+  experience: ExperienceService;
+}
+
+export function buildTestApp(overrides: Record<string, string> = {}): TestContext {
+  const config = testConfig(overrides);
+  const candidate = new FakeCandidateRepository();
+  const inventory = new FakeInventoryRepository();
+  const captures = new MemoryCaptureRepository();
+  const store = new MemorySessionStore();
+  const experience = new ExperienceService('principiante');
+  const deps: AppDeps = {
+    config,
+    db: null,
+    candidateRepo: candidate,
+    captureRepo: captures,
+    inventoryRepo: inventory,
+    sessionStore: store,
+    vision: new FakeVisionClient(),
+    experience,
+  };
+  const app = createApp(deps);
+  return { app, deps, candidate, inventory, captures, store, experience };
+}
+
+export function cookieFrom(res: { headers: Record<string, unknown> }): string {
+  const raw = res.headers['set-cookie'];
+  const list = Array.isArray(raw)
+    ? (raw as string[])
+    : typeof raw === 'string'
+      ? [raw]
+      : [];
+  const cookie = list.find((value) => value.startsWith('__Host-sesion='));
+  if (!cookie) throw new Error('no session cookie in response');
+  return cookie.split(';')[0] ?? '';
+}
+
+export async function enrol(
+  app: Express,
+  store: MemorySessionStore,
+  etiqueta = 'test-device',
+): Promise<string> {
+  const invitacion = await store.createInvitacion(etiqueta, 72);
+  const response = await request(app)
+    .post('/api/v1/auth/enrolar')
+    .send({ token: invitacion.token, etiqueta });
+  if (response.status !== 201) {
+    throw new Error(`enrol failed ${response.status}: ${JSON.stringify(response.body)}`);
+  }
+  return cookieFrom(response);
+}
+
+export async function elevate(app: Express, cookie: string, pin = 'dev-pin'): Promise<void> {
+  const response = await request(app)
+    .post('/api/v1/auth/elevar')
+    .set('Cookie', cookie)
+    .send({ pin });
+  if (response.status !== 200) {
+    throw new Error(`elevate failed ${response.status}: ${JSON.stringify(response.body)}`);
+  }
+}
