@@ -23,6 +23,20 @@ describe('auth: invitation, session and elevation', () => {
     expect(response.body.code).toBe('INVITACION_INVALIDA');
   });
 
+  it('consumes an invitation exactly once under two simultaneous tabs', async () => {
+    const { app, store } = buildTestApp();
+    const invitacion = await store.createInvitacion('dev-race', 72);
+
+    const [first, second] = await Promise.all([
+      request(app).post('/api/v1/auth/enrolar').send({ token: invitacion.token, etiqueta: 'dev-race' }),
+      request(app).post('/api/v1/auth/enrolar').send({ token: invitacion.token, etiqueta: 'dev-race' }),
+    ]);
+
+    expect([first.status, second.status].sort((a, b) => a - b)).toEqual([201, 401]);
+    // Una sola sesión, aunque las dos pestañas hayan visto el mismo enlace.
+    expect((await store.listDispositivos()).length).toBe(1);
+  });
+
   it('consumes an invitation exactly once and sets a hardened cookie', async () => {
     const { app, store } = buildTestApp();
     const invitacion = await store.createInvitacion('dev-1', 72);

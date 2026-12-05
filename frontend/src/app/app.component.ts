@@ -1,6 +1,7 @@
 import { HttpClient } from "@angular/common/http";
 import { ChangeDetectionStrategy, Component, inject, signal } from "@angular/core";
 import { firstValueFrom } from "rxjs";
+import { leerTokenDeFragmento } from "./invitacion";
 
 type EstadoApi = "sin-probar" | "comprobando" | "ok" | "error";
 
@@ -19,6 +20,18 @@ type EstadoApi = "sin-probar" | "comprobando" | "ok" | "error";
         <h1 class="text-2xl font-semibold tracking-tight">StockyApp</h1>
         <p class="text-sm text-slate-400">Inventario visual para una sola tienda</p>
       </header>
+
+      @if (invitacionPendiente()) {
+        <section class="rounded-xl border border-emerald-700/60 bg-emerald-950/40 p-4">
+          <h2 class="text-xs font-medium uppercase tracking-wider text-emerald-300">
+            Invitación detectada
+          </h2>
+          <p class="mt-2 text-sm text-emerald-100">
+            El token ya salió de la barra de direcciones. El enrolamiento del aparato se
+            conecta en la fase de sesión.
+          </p>
+        </section>
+      }
 
       <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
         <h2 class="text-xs font-medium uppercase tracking-wider text-slate-400">API</h2>
@@ -51,6 +64,18 @@ export class AppComponent {
   private readonly http = inject(HttpClient);
 
   protected readonly estado = signal<EstadoApi>("sin-probar");
+
+  /** Token de invitación leído del fragmento; nunca se muestra ni se persiste. */
+  protected readonly invitacionPendiente = signal<string | null>(null);
+
+  constructor() {
+    const token = leerTokenDeFragmento(window.location.hash);
+    if (token) {
+      this.invitacionPendiente.set(token);
+      // El fragmento no se envía al servidor, pero tampoco debe quedarse visible.
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+  }
 
   protected textoEstado(): string {
     switch (this.estado()) {

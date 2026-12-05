@@ -1,15 +1,270 @@
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { Pool, PoolClient } from 'pg';
 import { loadDotEnv, redactSecrets } from '../env-load';
 import { loadConfig } from '../config';
 import { createPool } from '../db';
-import { BASELINE_FILE } from './migrate';
+import { BASELINE_FILE } from './baseline';
 
 /**
- * verify:full — fails fast without dev credentials. Applies the baseline to
- * Neon dev and checks the stock view exists. Real vision, R2 dev/ and e2e land
- * in later phases; this entry point is already wired to the dev database.
+ * verify:full — gate de F1 contra Neon `dev`.
+ *
+ * Falla rápido sin credenciales. Aplica la línea base dos veces (idempotencia)
+ * y comprueba las invariantes verificables de `01` §10 y las aceptaciones de
+ * F1: vista `stock_sku`, `halfvec(768)` + HNSW `halfvec_ip_ops`, CHECK de SKU
+ * activo, unicidad de variantes activas, un solo nivel por referencia y la
+ * norma L2 leída de vuelta dentro de 1e-3.
+ *
+ * Las pruebas de restricciones corren en una transacción que siempre termina
+ * en `ROLLBACK`: no dejan filas ni tocan datos de `dev`.
  */
+
+const NORM_TOLERANCE = 1e-3;
+const SCORE_MIN = 0.997;
+
+interface Check {
+  nombre: string;
+  ok: boolean;
+  detalle: string;
+}
+
+function addCheck(checks: Check[], nombre: string, ok: boolean, detalle: string): void {
+  checks.push({ nombre, ok, detalle });
+}
+
+function parseVector(text: string): number[] {
+  return text
+    .replace(/^\[|\]$/g, '')
+    .split(',')
+    .map((value) => Number.parseFloat(value))
+    .filter((value) => Number.isFinite(value));
+}
+
+function l2Norm(values: readonly number[]): number {
+  return Math.sqrt(values.reduce((acc, value) => acc + value * value, 0));
+}
+
+/** Vector determinista normalizado en float64, como exige `01` §10. */
+function normalizedEmbeddingLiteral(): string {
+  const raw = Array.from({ length: 768 }, (_, index) => Math.sin(index + 1));
+  const norm = l2Norm(raw);
+  const normalized = raw.map((value) => value / norm);
+  return `[${normalized.map((value) => value.toFixed(8)).join(',')}]`;
+}
+
+async function firstRow(
+  client: PoolClient,
+  text: string,
+  values: unknown[] = [],
+): Promise<Record<string, unknown> | null> {
+  const result = await client.query(text, values);
+  return (result.rows[0] as Record<string, unknown> | undefined) ?? null;
+}
+
+/**
+ * Ejecuta una sentencia que debe fallar y deshace su efecto con un savepoint,
+ * de modo que la transacción pueda seguir comprobando la siguiente regla.
+ */
+async function expectFailure(
+  client: PoolClient,
+  text: string,
+  values: unknown[],
+): Promise<boolean> {
+  await client.query('SAVEPOINT probe');
+  let failed = false;
+  try {
+    await client.query(text, values);
+  } catch {
+    failed = true;
+  }
+  await client.query('ROLLBACK TO SAVEPOINT probe');
+  return failed;
+}
+
+async function checkSchema(client: PoolClient, checks: Check[]): Promise<void> {
+  const embedding = await firstRow(
+    client,
+    `SELECT format_type(a.atttypid, a.atttypmod) AS tipo
+       FROM pg_attribute a
+       JOIN pg_class c ON c.oid = a.attrelid
+      WHERE c.relname = 'referencias_visuales'
+        AND a.attname = 'embedding'
+        AND NOT a.attisdropped`,
+  );
+  const embeddingType = String(embedding?.tipo ?? 'n/d');
+  addCheck(checks, 'embedding halfvec(768)', embeddingType === 'halfvec(768)', `tipo=${embeddingType}`);
+
+  const color = await firstRow(
+    client,
+    `SELECT format_type(a.atttypid, a.atttypmod) AS tipo
+       FROM pg_attribute a
+       JOIN pg_class c ON c.oid = a.attrelid
+      WHERE c.relname = 'skus'
+        AND a.attname = 'color_lab'
+        AND NOT a.attisdropped`,
+  );
+  const colorType = String(color?.tipo ?? 'n/d');
+  addCheck(checks, 'color_lab vector(3)', colorType === 'vector(3)', `tipo=${colorType}`);
+
+  const index = await firstRow(
+    client,
+    `SELECT indexdef FROM pg_indexes WHERE indexname = 'referencias_visuales_hnsw'`,
+  );
+  const indexDef = String(index?.indexdef ?? '');
+  addCheck(
+    checks,
+    'HNSW halfvec_ip_ops',
+    indexDef.includes('halfvec_ip_ops'),
+    indexDef === '' ? 'indice ausente' : 'presente',
+  );
+
+  const vista = await client.query('SELECT count(*)::text AS n FROM stock_sku');
+  const filas = String((vista.rows[0] as { n?: string } | undefined)?.n ?? 'n/d');
+  addCheck(checks, 'vista stock_sku', filas !== 'n/d', `${filas} filas`);
+}
+
+async function checkConstraints(client: PoolClient, checks: Check[]): Promise<void> {
+  const unidad = await firstRow(client, 'SELECT id FROM unidades ORDER BY codigo LIMIT 1');
+  const categoria = await firstRow(
+    client,
+    'SELECT id FROM categorias ORDER BY es_default DESC, slug LIMIT 1',
+  );
+  const modelo = await firstRow(client, 'SELECT id FROM modelos_vision WHERE activo LIMIT 1');
+  const unidadId = String(unidad?.id ?? '');
+  const categoriaId = String(categoria?.id ?? '');
+  const modeloId = String(modelo?.id ?? '');
+  if (!unidadId || !categoriaId || !modeloId) {
+    throw new Error('faltan seeds (unidad, categoria o modelo_vision); aplicar la linea base');
+  }
+
+  const suffix = randomUUID();
+  const producto = await firstRow(
+    client,
+    `INSERT INTO productos (nombre, estado_catalogo) VALUES ($1, 'BORRADOR') RETURNING id`,
+    [`verify-${suffix}`],
+  );
+  const productoId = String(producto?.id ?? '');
+  if (!productoId) throw new Error('producto de prueba sin id');
+
+  const skuActivo = `INSERT INTO skus
+      (producto_id, codigo, atributos, color_hex, color_lab, unidad_id, precio, estado_catalogo)
+    VALUES ($1, $2, '{"color":"rojo"}'::jsonb, '#AABBCC', '[50,0,0]'::vector, $3, 10, 'ACTIVO')`;
+
+  await client.query(skuActivo, [productoId, `ACT-${suffix}`, unidadId]);
+  addCheck(checks, 'SKU ACTIVO completo', true, 'aceptado');
+
+  const incompleto = await expectFailure(
+    client,
+    `INSERT INTO skus (producto_id, codigo, atributos, unidad_id, estado_catalogo)
+     VALUES ($1, $2, '{"color":"sin-datos"}'::jsonb, $3, 'ACTIVO')`,
+    [productoId, `FALTA-${suffix}`, unidadId],
+  );
+  addCheck(checks, 'SKU ACTIVO incompleto', incompleto, incompleto ? 'CHECK lo rechaza' : 'se aceptó');
+
+  const borrador = await expectFailure(
+    client,
+    `INSERT INTO skus (producto_id, codigo, atributos, unidad_id, estado_catalogo)
+     VALUES ($1, NULL, '{"color":"borrador"}'::jsonb, $2, 'BORRADOR')`,
+    [productoId, unidadId],
+  );
+  addCheck(
+    checks,
+    'BORRADOR con nulls',
+    !borrador,
+    borrador ? 'rechazado' : 'aceptado con codigo/precio/color en NULL',
+  );
+
+  const duplicadoActivo = await expectFailure(client, skuActivo, [
+    productoId,
+    `ACT2-${suffix}`,
+    unidadId,
+  ]);
+  addCheck(
+    checks,
+    'variantes ACTIVO duplicadas',
+    duplicadoActivo,
+    duplicadoActivo ? 'indice unico parcial las rechaza' : 'se aceptaron',
+  );
+
+  const borradorDos = `INSERT INTO skus (producto_id, atributos, unidad_id, estado_catalogo)
+     VALUES ($1, '{}'::jsonb, $2, 'BORRADOR')`;
+  await client.query(borradorDos, [productoId, unidadId]);
+  await client.query(borradorDos, [productoId, unidadId]);
+  addCheck(checks, 'dos BORRADOR con {}', true, 'aceptados');
+
+  const foto = await firstRow(
+    client,
+    `INSERT INTO fotos (bucket_key, mime) VALUES ($1, 'image/jpeg') RETURNING id`,
+    [`dev/tmp/verify/${suffix}`],
+  );
+  const fotoId = String(foto?.id ?? '');
+  if (!fotoId) throw new Error('foto de prueba sin id');
+
+  const embedding = normalizedEmbeddingLiteral();
+
+  const sinDueno = await expectFailure(
+    client,
+    `INSERT INTO referencias_visuales (foto_id, modelo_vision_id, embedding)
+     VALUES ($1, $2, $3::halfvec)`,
+    [fotoId, modeloId, embedding],
+  );
+  addCheck(
+    checks,
+    'referencia sin nivel',
+    sinDueno,
+    sinDueno ? 'CHECK la rechaza' : 'se aceptó',
+  );
+
+  const dosDuenos = await expectFailure(
+    client,
+    `INSERT INTO referencias_visuales
+        (foto_id, modelo_vision_id, embedding, categoria_id, producto_id)
+     VALUES ($1, $2, $3::halfvec, $4, $5)`,
+    [fotoId, modeloId, embedding, categoriaId, productoId],
+  );
+  addCheck(
+    checks,
+    'referencia con dos niveles',
+    dosDuenos,
+    dosDuenos ? 'CHECK la rechaza' : 'se aceptó',
+  );
+
+  const referencia = await firstRow(
+    client,
+    `INSERT INTO referencias_visuales (foto_id, modelo_vision_id, embedding, categoria_id)
+     VALUES ($1, $2, $3::halfvec, $4) RETURNING id`,
+    [fotoId, modeloId, embedding, categoriaId],
+  );
+  const referenciaId = String(referencia?.id ?? '');
+  if (!referenciaId) throw new Error('referencia de prueba sin id');
+  addCheck(checks, 'referencia con un nivel', true, 'aceptada');
+
+  const readback = await firstRow(
+    client,
+    `SELECT embedding::text AS txt,
+            (1 - (embedding <=> $2::halfvec))::text AS score
+       FROM referencias_visuales WHERE id = $1`,
+    [referenciaId, embedding],
+  );
+  const norm = l2Norm(parseVector(String(readback?.txt ?? '')));
+  const normOk = Number.isFinite(norm) && Math.abs(norm - 1) <= NORM_TOLERANCE;
+  addCheck(
+    checks,
+    'norma L2 leida',
+    normOk,
+    `|norma-1|=${Math.abs(norm - 1).toExponential(2)} (tol ${NORM_TOLERANCE})`,
+  );
+
+  const score = Number.parseFloat(String(readback?.score ?? 'NaN'));
+  addCheck(
+    checks,
+    'score del mismo vector',
+    Number.isFinite(score) && score >= SCORE_MIN,
+    `score=${Number.isFinite(score) ? score.toFixed(6) : 'n/d'} (min ${SCORE_MIN})`,
+  );
+}
+
 async function main(): Promise<void> {
   loadDotEnv();
   const config = loadConfig();
@@ -18,15 +273,41 @@ async function main(): Promise<void> {
     process.exitCode = 1;
     return;
   }
+
   const sql = await readFile(join(process.cwd(), BASELINE_FILE), 'utf8');
-  const pool = createPool(config.databaseUrl);
+  const pool: Pool = createPool(config.databaseUrl);
+  const checks: Check[] = [];
+
   try {
     await pool.query(sql);
-    const result = await pool.query<{ n: string }>('SELECT count(*)::text AS n FROM stock_sku');
-    console.log(`verify:full: linea base aplicada; stock_sku devuelve ${result.rows[0]?.n ?? '0'} filas.`);
+    await pool.query(sql);
+    addCheck(checks, 'linea base idempotente', true, 'aplicada dos veces sin error');
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await checkSchema(client, checks);
+      await checkConstraints(client, checks);
+    } finally {
+      // Nunca deja datos de prueba en `dev`.
+      await client.query('ROLLBACK').catch(() => undefined);
+      client.release();
+    }
   } finally {
     await pool.end();
   }
+
+  for (const check of checks) {
+    console.log(`${check.ok ? 'OK  ' : 'FALLA'} ${check.nombre.padEnd(30)} ${check.detalle}`);
+  }
+
+  const fallos = checks.filter((check) => !check.ok);
+  if (fallos.length > 0) {
+    console.error(`verify:full: ${fallos.length} comprobacion(es) fallaron.`);
+    process.exitCode = 1;
+    return;
+  }
+  console.log('verify:full: linea base y contrato de F1 verificados (transaccion revertida).');
 }
 
 main().catch((error: unknown) => {

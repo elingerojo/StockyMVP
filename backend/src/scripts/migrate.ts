@@ -3,8 +3,9 @@ import { join } from 'node:path';
 import { loadDotEnv, redactSecrets } from '../env-load';
 import { loadConfig } from '../config';
 import { createPool } from '../db';
+import { BASELINE_FILE } from './baseline';
 
-export const BASELINE_FILE = join('sql', 'migrations', '001_baseline_v2.sql');
+export { BASELINE_FILE };
 
 async function main(): Promise<void> {
   loadDotEnv();

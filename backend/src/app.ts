@@ -3,6 +3,7 @@ import { ZodError } from 'zod';
 import type { AppDeps } from './deps';
 import { isApiError } from './errors';
 import { corsMiddleware, requestIdMiddleware, sessionMiddleware } from './auth/middleware';
+import { surfaceMiddleware } from './auth/surface';
 import { authRouter } from './routes/auth';
 import { healthRouter } from './routes/health';
 import { capturasRouter } from './routes/capturas';
@@ -16,6 +17,8 @@ export function createApp(deps: AppDeps): Express {
   app.use(corsMiddleware(deps.config.corsOrigins));
   app.use(express.json({ limit: '1mb' }));
   app.use(sessionMiddleware(deps.sessionStore, deps.config));
+  // F1: la matriz de 00 §3 se declara en un solo lugar y falla cerrado.
+  app.use(surfaceMiddleware(deps.config));
 
   const photoStore = new MemoryPhotoStore();
 
