@@ -150,6 +150,22 @@ Notas:
 - Los cambios *staged* del dashboard (pendientes de commit) conviven con IaC y
   pueden revertirla al confirmarse. Antes de aplicar, o despues de hacerlo,
   revisa que no quede un patch pendiente que borre build/start.
+### 4.2 vision: dormir sin acceso publico
+
+`sleepApplication: true` ya esta en [`railway.ts`](../.railway/railway.ts) y el
+servicio **ya duerme**: en las metricas de la ultima hora, `MEMORY_USAGE_GB`
+cae a `0.0000` entre muestras, es decir el contenedor se detiene cuando no hay
+trafico y arranca al llegar una peticion. Lo que lo mantiene dormido es no tener
+cron, no tener volumen y no sostener conexiones abiertas (vision no publica SSE).
+
+"Headless" no es un ajuste de Railway: es dejar el servicio **sin dominio
+publico**, y eso es retirar el dominio generado de §4.1. Antes de poner
+`VISION_MODE=live` en produccion hay que validar un punto: un servicio dormido
+despierta con una peticion entrante, y si el unico camino es la red privada
+(`http://stockyvision.railway.internal:8000`) hay que confirmar que esa peticion
+lo despierta. Mientras no se valide, `VISION_MODE=fake` no depende de un
+contenedor frio.
+
 - El dominio publico de `@stocky/vision` **no** se puede retirar por IaC: se
   verifico con `iac:plan` que ni `domains: []` ni
   `serviceDomains: { "<dominio>": null }` planean un solo cambio, porque los
