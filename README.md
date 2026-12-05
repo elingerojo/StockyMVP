@@ -23,16 +23,19 @@ Implementado y **verificado en local con `fake`** (gate `verify:fast`, sin red):
   la superficie (`backend/src/auth/surface.ts`) y contrato `shared` consumido por
   backend y frontend. `npm run verify:full` verifica el esquema y las invariantes
   de F1 en Neon `dev` dentro de una transaccion revertida.
-- **F2 (backend)**: `VisionClient` fake determinista (768d + CIELAB), motor de
+- **F2 (cerrada)**: `VisionClient` fake determinista (768d + CIELAB), motor de
   decision con la cascada de 10 pasos y parametros `version: 4`, `POST /capturas`,
   `drilldown`, `feedback`, `GET /capturas`, `POST /fotos` y `GET /files/:token` (fake).
-  Falta la pantalla de resultado conmutada por `salida`.
+  En la PWA, `frontend/src/app/` captura una foto, la comprime, llama a
+  `POST /capturas` y muestra la pantalla de resultado conmutada por `salida`
+  (`E0_V`, `E0_M`, `E1`, `CATEGORIAS`, `ALTA_MANUAL`), con el escape no bloqueante
+  "Dejar pendiente de triage" en todas ellas. La tabla de presentacion vive en
+  `shared/src/presentacion.ts` y se verifica en `verify:fast`.
 
 **Diferido a las siguientes iteraciones** (requiere servicios remotos o fase posterior):
-la pantalla de resultado de F2 y los flujos de producto del frontend, el servicio
-Python de vision real (F3), alta/fotos con R2 (F4), stock HTTP completo (F5), cola
-offline/SSE/lotes (F6/F6.5), purga (F7), experiencia/administracion (F8),
-endurecimiento (F9), e2e (F10).
+el servicio Python de vision real (F3), el alta y las fotos con R2 (F4), el stock
+HTTP completo (F5), la cola offline/SSE/lotes (F6/F6.5), la purga (F7),
+experiencia/administracion (F8), endurecimiento (F9) y e2e (F10).
 
 ## Requisitos
 

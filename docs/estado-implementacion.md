@@ -15,8 +15,8 @@ existe en el repositorio** para no deducirlo de nuevo.
 |---|---|---|
 | **F0** | Completa | Monorepo `shared`/`backend`/`frontend`, `vision/` Python aparte, scripts raíz, `GET /health`, PWA shell, aprovisionamiento `dev` y `verify:connectivity` |
 | **F1** | **Completa y verificada** | Línea base aplicada dos veces en Neon `dev`; `verify:full` en verde el 2026-12-05; allowlist de superficie; auth completa; contrato compartido consumido por backend y frontend |
-| **F2** | **Backend completo; UI pendiente** | Visión `fake` determinista, motor de decisión v4, `POST /capturas`, drilldown, feedback, `GET /capturas`, `POST /fotos` y `GET /files/:token` fake. Falta la pantalla de resultado conmutada por `salida` |
-| **F3** | No iniciada | `vision/app/main.py` sigue siendo el stub de F0: `/internal/embed` responde 501. El cliente HTTP con timeout/reintento ya existe |
+| **F2** | **Completa (local, `fake`)** | Visión `fake` determinista, motor de decisión v4, `POST /capturas`, drilldown, feedback, `GET /capturas`, `POST /fotos` y `GET /files/:token` fake; pantalla de resultado conmutada por `salida` en la PWA y tabla de presentación compartida con su test |
+| **F3** | **Siguiente, no iniciada** | `vision/app/main.py` sigue siendo el stub de F0: `/internal/embed` responde 501. El cliente HTTP con timeout/reintento ya existe |
 | **F4–F10** | Pendientes | Ver [`plans/02-fases.md`](../plans/02-fases.md) |
 
 ## F0 — Esqueleto y aprovisionamiento
@@ -107,11 +107,11 @@ OK   score del mismo vector         score=1.000000 (min 0.997)
 verify:full: linea base y contrato de F1 verificados (transaccion revertida).
 ```
 
-`npm run verify:fast` queda en **55 tests** y typecheck en los tres workspaces.
+`npm run verify:fast` queda en **66 tests** y typecheck en los tres workspaces.
 
-## F2 — Identificación con visión simulada
+## F2 — Identificación con visión simulada (cerrada en local)
 
-### Ya implementado (backend)
+### Backend ya implementado
 
 - `backend/src/vision/fake.ts`: embedding 768d y CIELAB deterministas por bytes.
 - `backend/src/decision/engine.ts` y `parameters.ts`: cascada de 10 pasos,
@@ -123,15 +123,39 @@ verify:full: linea base y contrato de F1 verificados (transaccion revertida).
   `completeness.test.ts`.
 - El vector nunca sale al cliente; `metricas` es idéntica entre niveles.
 
-### Pendiente de F2
+### Agregado para cerrar F2 (frontend)
 
-- Pantalla de resultado conmutada por `salida` (`E0_V`, `E0_M`, `E1`,
-  `CATEGORIAS`, `ALTA_MANUAL`) en el frontend. Hoy
-  `frontend/src/app/app.component.ts` solo comprueba `/health` y muestra el aviso
-  de invitación.
+- `shared/src/presentacion.ts` (exportado por `shared`): tabla pura de las cinco
+  salidas (`E0_V`, `E0_M`, `E1`, `CATEGORIAS`, `ALTA_MANUAL`) con su acción
+  principal, más `textoDeMotivo` y los agrupadores de candidatos. El servidor
+  sigue calculando `salida`: aquí solo se elige la forma de la pantalla.
+- `backend/src/__tests__/presentacion.test.ts` (11 pruebas): una fila por salida,
+  el conmutador de cada una, E0_V como única confirmación directa, la sugerencia
+  `CATEGORIA`, las variantes por `producto_id` y las etiquetas de candidato.
+- `frontend/src/app/app.component.ts`: captura con `capture="environment"`,
+  compresión local (`foto.ts`, 1600 px y JPEG 0.85), `client_captura_id` fijo por
+  foto para idempotencia, enrolamiento con el token del fragmento, y orquestación
+  de `identificar`, `confirmar`, `derivar` y `drilldown`.
+- `frontend/src/app/resultado.component.ts`: pantalla conmutada por `salida` —
+  E0_V con cantidad, E0_M con variantes y `Crear variante`, E1 con galería y
+  `Ninguno de estos / Dar de alta`, CATEGORIAS con botones que repiten la
+  búsqueda sin resubir la foto, ALTA_MANUAL con la categoría sugerida precargada.
+  El escape "Dejar pendiente de triage" (`derivado`) va al final de todas.
+- `frontend/src/app/api.ts`: cliente tipado de `POST /capturas`, `drilldown`,
+  `feedback`, sesión y enrolamiento, con traducción del sobre `code` +
+  `request_id` a texto de UI.
+- `ng build` valida las plantillas con `strictTemplates`; `verify:fast` queda en
+  **66 tests**.
+- El builder de Angular avisa `File '..\shared\src\*.ts' not found in TypeScript
+  compilation` al consumir valores de `shared`: los empaqueta pero no los suma a
+  su programa. `tsc -p tsconfig.app.json` sí los revisa y `verify:fast` lo
+  ejecuta, así que la autoridad de tipos de `shared` sigue siendo `tsc`; no se
+  tocó `rootDir` para conservar la configuración del builder.
 
-> No cerrar F2 en el documento de fases hasta que esa pantalla exista y sus
-> criterios se prueben.
+> Frontera de fase: el guardado del alta (`POST /productos`, F4) y el registro
+> del movimiento (`POST /movimientos`, F5) todavía no existen, así que la
+> pantalla muestra esa situación explícitamente; el operador nunca queda sin
+> salida porque `derivado` está siempre disponible.
 
 ## F3 — Visión real (siguiente)
 
