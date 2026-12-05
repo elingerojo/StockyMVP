@@ -150,6 +150,15 @@ Notas:
 - Los cambios *staged* del dashboard (pendientes de commit) conviven con IaC y
   pueden revertirla al confirmarse. Antes de aplicar, o despues de hacerlo,
   revisa que no quede un patch pendiente que borre build/start.
+- El dominio publico de `@stocky/vision` **no** se puede retirar por IaC: se
+  verifico con `iac:plan` que ni `domains: []` ni
+  `serviceDomains: { "<dominio>": null }` planean un solo cambio, porque los
+  dominios generados quedan fuera del archivo de autoría. Se retira una sola vez
+  con `railway domain delete stockyvision-production.up.railway.app --service
+  @stocky/vision --yes`. Mientras exista, el servicio se protege solo: al ver
+  `RAILWAY_PUBLIC_DOMAIN` responde `403 ACCESO_PUBLICO_NO_PERMITIDO` en
+  `/internal/embed` y nunca pasa a `ready`, que es la guarda de
+  `00-referencia.md` §3 y la unica parte que vive en el repo.
 
 ## 5. Cloudflare Worker
 

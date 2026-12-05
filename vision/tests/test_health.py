@@ -11,8 +11,17 @@ from app.main import app
 
 
 @pytest.fixture()
-def cliente() -> Iterator[TestClient]:
+def cliente(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+    # Sin dominio publico: el caso correcto en el proveedor.
+    monkeypatch.delenv("RAILWAY_PUBLIC_DOMAIN", raising=False)
     # El `with` ejecuta el lifespan, que es donde se resuelven los backends.
+    with TestClient(app) as c:
+        yield c
+
+
+@pytest.fixture()
+def cliente_publico(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+    monkeypatch.setenv("RAILWAY_PUBLIC_DOMAIN", "vision-publica.up.railway.app")
     with TestClient(app) as c:
         yield c
 
@@ -39,3 +48,15 @@ def test_no_publica_superficie_de_producto(cliente: TestClient) -> None:
     # La app nunca habla con el navegador: no existen rutas de producto aqui.
     for ruta in ("/capturas", "/productos", "/lotes"):
         assert cliente.get(ruta).status_code == 404
+
+
+def test_con_dominio_publico_la_inferencia_se_cierra(
+    cliente_publico: TestClient,
+) -> None:
+    # 00-referencia §3: el servicio no debe tener hostname publico. Si lo tiene,
+    # no se expone inferencia y el servicio no se declara listo.
+    assert cliente_publico.get("/health").status_code == 200
+    assert cliente_publico.get("/ready").status_code == 503
+    respuesta = cliente_publico.post("/internal/embed")
+    assert respuesta.status_code == 403
+    assert respuesta.json()["detail"]["error"] == "ACCESO_PUBLICO_NO_PERMITIDO"

@@ -98,6 +98,18 @@ export default defineRailway(() => {
     networking: {
       privateNetworkEndpoint: "stockyvision",
     },
+    // Sin acceso publico: vision solo se alcanza por la red privada
+    // (http://stockyvision.railway.internal:8000), como exige
+    // `00-referencia.md` §3.
+    //
+    // Ojo: los dominios GENERADOS no son parte de IaC. Se verifico con
+    // `iac:plan` que ni `domains: []` ni `serviceDomains: { "<dominio>": null }`
+    // planean un solo cambio, asi que retirar el dominio es una accion de
+    // plataforma y se hace una sola vez:
+    //   railway domain delete stockyvision-production.up.railway.app --service @stocky/vision --yes
+    // ademas, el servicio se protege solo: si detecta `RAILWAY_PUBLIC_DOMAIN`
+    // responde 403 en /internal/embed y nunca se declara listo
+    // (ver vision/app/main.py). Esa guarda es la que si vive en el repo.
     replicas: { sfo: 1 },
     env: {
       EMBED_FILE: preserve(),
