@@ -1,6 +1,15 @@
 # Runtime de despliegue del servicio de vision.
-# Railpack detecta este archivo e instala todo, incluido onnxruntime: la imagen
-# de `dev` y produccion debe poder cargar BEN2 y DINOv3.
-# Para el ambiente local delgado usar requirements-dev.txt, que omite modelos.
--r requirements-runtime.txt
--r requirements-models.txt
+# Railpack detecta este archivo y copia UNICAMENTE este archivo al contexto de
+# build, asi que la lista debe ser autocontenida: no uses `-r` hacia otros
+# archivos que el builder no copia. Incluye el runtime comun y el motor ONNX.
+#
+# Ambiente local delgado: requirements-dev.txt (sin onnxruntime).
+fastapi>=0.115,<1
+uvicorn[standard]>=0.32,<1
+python-multipart>=0.0.9,<1
+numpy>=1.26,<3
+pillow>=10.4,<12
+
+# Backend onnx (F3 en adelante): BEN2 + DINOv3.
+onnxruntime>=1.19,<2
+huggingface_hub>=0.26,<1
