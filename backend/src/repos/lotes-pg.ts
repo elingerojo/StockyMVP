@@ -49,6 +49,15 @@ const LOTE_COLUMNS = `id, client_lote_id, tipo, estado, total, procesados, exito
 const ITEM_COLUMNS = `id, lote_id, client_item_id, estado, payload, resultado, error_code,
   intentos, proximo_intento_en, creado_en, actualizado_en`;
 
+/**
+ * En `UPDATE ... FROM next`, `id` existe en la tabla y en la CTE: el RETURNING
+ * debe calificar la tabla o PostgreSQL responde `column reference "id" is
+ * ambiguous`. Solo `claimNext` usa el `UPDATE ... FROM`.
+ */
+const ITEM_COLUMNS_QUALIFIED = ITEM_COLUMNS.split(',')
+  .map((column) => `i.${column.trim()}`)
+  .join(', ');
+
 function mapLote(row: LoteDbRow): LoteRecord {
   return { ...row };
 }
@@ -228,7 +237,7 @@ export class PgLoteRepository implements LoteRepository {
             SET estado = 'PROCESANDO', intentos = i.intentos + 1, actualizado_en = now()
            FROM next
           WHERE i.id = next.id
-          RETURNING ${ITEM_COLUMNS}`,
+          RETURNING ${ITEM_COLUMNS_QUALIFIED}`,
       );
       const itemRow = claimed.rows[0];
       if (!itemRow) {

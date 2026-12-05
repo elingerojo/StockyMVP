@@ -521,6 +521,9 @@ orquesta [`scripts/e2e-dev.mjs`](../scripts/e2e-dev.mjs).
 - `npm run verify:fast`: **145 pruebas** (14 nuevas en
   [`lotes.test.ts`](../backend/src/__tests__/lotes.test.ts)) y typecheck en los
   tres workspaces.
+- `npm run verify:full` añade `checkLotes`: ejecuta la sentencia real de
+  reclamo (`UPDATE … FROM` con `RETURNING` calificado) dentro de la
+  transacción revertida, para que un `id` ambiguo no vuelva a pasar el gate.
 - `npm run e2e`: **2 passed, 1 skipped**; la Bandeja ahora ejercita
   `POST /fotos` + un único `POST /lotes` y la liberación por ítem `OK`.
 - `ng build` valida las plantillas de `revision.component.ts` y de la Bandeja.

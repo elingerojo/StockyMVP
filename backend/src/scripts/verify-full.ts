@@ -518,6 +518,58 @@ async function checkStorage(config: AppConfig, checks: Check[]): Promise<void> {
   }
 }
 
+/**
+ * F6.5: el reclamo del worker usa `UPDATE ... FROM` y por eso el `RETURNING`
+ * debe calificar la tabla. Un `id` ambiguo rompe el worker con un error que
+ * antes solo se veía en los logs de Railway; aquí queda como gate.
+ */
+async function checkLotes(client: PoolClient, checks: Check[]): Promise<void> {
+  const suffix = randomUUID();
+  const lote = await firstRow(
+    client,
+    `INSERT INTO lotes (client_lote_id, tipo, estado, total)
+     VALUES ($1, 'capturas', 'PENDIENTE', 1) RETURNING id`,
+    [`verify-f65-${suffix}`],
+  );
+  const loteId = String(lote?.id ?? '');
+  if (!loteId) throw new Error('lote F6.5 de prueba sin id');
+
+  const item = await firstRow(
+    client,
+    `INSERT INTO lote_items (lote_id, client_item_id, payload)
+     VALUES ($1, $2, '{"foto_id":"00000000-0000-4000-8000-000000000001"}'::jsonb)
+     RETURNING id`,
+    [loteId, `item-${suffix}`],
+  );
+  const itemId = String(item?.id ?? '');
+  if (!itemId) throw new Error('item F6.5 de prueba sin id');
+
+  const claimed = await firstRow(
+    client,
+    `WITH next AS (
+       SELECT i.id
+         FROM lote_items i
+        WHERE i.lote_id = $1 AND i.estado = 'PENDIENTE'
+        ORDER BY i.creado_en ASC
+        FOR UPDATE OF i SKIP LOCKED
+        LIMIT 1
+     )
+     UPDATE lote_items i
+        SET estado = 'PROCESANDO', intentos = i.intentos + 1, actualizado_en = now()
+       FROM next
+      WHERE i.id = next.id
+      RETURNING i.id, i.estado, i.intentos`,
+    [loteId],
+  );
+  const reclamado = String(claimed?.id ?? '') === itemId && claimed?.estado === 'PROCESANDO';
+  addCheck(
+    checks,
+    'reclamo de lote SKIP LOCKED',
+    reclamado,
+    `item=${String(claimed?.id ?? '')} estado=${String(claimed?.estado ?? '')} intentos=${String(claimed?.intentos ?? '')}`,
+  );
+}
+
 async function main(): Promise<void> {
   loadDotEnv();
   const config = loadConfig();
@@ -542,6 +594,7 @@ async function main(): Promise<void> {
       await checkSchema(client, checks);
       await checkConstraints(client, checks);
       await checkLedger(client, checks);
+      await checkLotes(client, checks);
     } finally {
       // Nunca deja datos de prueba en `dev`.
       await client.query('ROLLBACK').catch(() => undefined);

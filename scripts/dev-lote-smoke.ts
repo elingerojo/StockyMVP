@@ -38,6 +38,11 @@ function dormir(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** Sin timeout, un fetch colgado deja el smoke esperando indefinidamente. */
+function pedir(url: string, init: RequestInit): Promise<Response> {
+  return fetch(url, { ...init, signal: AbortSignal.timeout(60_000) });
+}
+
 async function main(): Promise<void> {
   await pool.query(
     `INSERT INTO invitaciones (token_hash, etiqueta, expira_en)
@@ -46,7 +51,7 @@ async function main(): Promise<void> {
   );
   console.log(`smoke:lote: invitacion creada para "${etiqueta}" en ${ORIGEN}`);
 
-  const enrolar = await fetch(`${ORIGEN}/api/v1/auth/enrolar`, {
+  const enrolar = await pedir(`${ORIGEN}/api/v1/auth/enrolar`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ token, etiqueta }),
@@ -65,7 +70,7 @@ async function main(): Promise<void> {
     new Blob([new Uint8Array(foto.buffer)], { type: foto.mimeType }),
     foto.name,
   );
-  const subida = await fetch(`${ORIGEN}/api/v1/fotos`, {
+  const subida = await pedir(`${ORIGEN}/api/v1/fotos`, {
     method: 'POST',
     headers: { cookie },
     body: form,
@@ -74,7 +79,7 @@ async function main(): Promise<void> {
   const { foto_id: fotoId } = (await subida.json()) as { foto_id: string };
 
   const clientItemId = randomUUID();
-  const crear = await fetch(`${ORIGEN}/api/v1/lotes`, {
+  const crear = await pedir(`${ORIGEN}/api/v1/lotes`, {
     method: 'POST',
     headers: { cookie, 'content-type': 'application/json' },
     body: JSON.stringify({
@@ -93,7 +98,7 @@ async function main(): Promise<void> {
   const limite = Date.now() + 240_000;
   while (Date.now() < limite) {
     await dormir(3_000);
-    const respuesta = await fetch(`${ORIGEN}/api/v1/lotes/${creado.lote_id}`, {
+    const respuesta = await pedir(`${ORIGEN}/api/v1/lotes/${creado.lote_id}`, {
       headers: { cookie },
     });
     if (respuesta.status !== 200) continue;
@@ -102,7 +107,7 @@ async function main(): Promise<void> {
     if (['COMPLETADO', 'PARCIAL', 'FALLIDO', 'CANCELADO'].includes(lote.estado)) break;
   }
 
-  const items = await fetch(`${ORIGEN}/api/v1/lotes/${creado.lote_id}/items`, {
+  const items = await pedir(`${ORIGEN}/api/v1/lotes/${creado.lote_id}/items`, {
     headers: { cookie },
   });
   const detalle = (await items.json()) as {
