@@ -604,6 +604,16 @@ orquesta [`scripts/e2e-dev.mjs`](../scripts/e2e-dev.mjs).
   prefijo tmp/`. Todo corre en la transacción revertida.
 - `npm run purge -- --informe` contra `dev` informa cero candidatos sin
   escribir; el modo `aplicar` queda para la ventana programada.
+- `npm run smoke:f7` en vivo contra `dev` (revision `84ab4ec`): **19
+  comprobaciones en verde**. Cubre salud por Railway y por el Worker
+  (`/health`, `/health/db`, `/health/vision`, `/health/model-pair`),
+  enrolamiento por el Worker, `403 ELEVACION_REQUERIDA` sin elevación,
+  `POST /maintenance/purge` en modo informe elevado, `GET /capturas?pendientes=1`,
+  barrido informe con cero candidatos y `apply` sin errores, un huérfano `tmp/`
+  borrado bajo un prefijo aislado `dev/f7-smoke-<uuid>/` y su par `catalogo/`
+  intacto.
+  El smoke crea su propia invitación y sesión, eleva esa misma fila de sesión
+  de forma temporal, revoca y borra todo en `finally`, y nunca imprime tokens.
 - La app descarta `foto_id` barridos con `depurarFotoIds`; el cableado al
   formulario de autoguardado llega con la ruta de `autoguardados` de F8.
 
