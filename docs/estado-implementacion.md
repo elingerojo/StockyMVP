@@ -483,9 +483,11 @@ orquesta [`scripts/e2e-dev.mjs`](../scripts/e2e-dev.mjs).
   `promover`, `archivar` y `feedback`; `codigoDeFallo` traduce cualquier fallo a
   la lista cerrada, con `BLOQUEO_TRANSITORIO` para lo no reconocido.
 - `backend/src/lotes/runner.ts`: consumidor con concurrencia 1–2, `paso()`,
-  `procesarPendientes()` y barrido periódico de leases. `worker.ts` valida el
-  par de modelos al arrancar y corre el runner; sin `DATABASE_URL` sigue
-  saliendo con 0.
+  `procesarPendientes()` y barrido periódico de leases. `worker.ts` comprueba
+  el par de modelos al arrancar como diagnóstico y **sigue** aunque `vision`
+  esté dormido (cada ítem lo reintenta); sin `DATABASE_URL` sale con 0 solo en
+  modo local, y con `DB_MODE=postgres`/`NODE_ENV=production` falla para que la
+  configuración rota sea visible.
 - `backend/src/routes/lotes.ts`: `POST /lotes` 202 con las guardas de encolado
   (`NIVEL_INSUFICIENTE`, `OPERACION_NO_PERMITIDA`, `LOTE_NO_CONFIRMADO`,
   `LOTE_DEMASIADO_GRANDE`, `client_item_id` repetido) resueltas antes de crear

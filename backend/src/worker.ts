@@ -12,21 +12,32 @@ async function main(): Promise<void> {
   loadDotEnv();
   const config = loadConfig();
   if (!config.databaseUrl) {
+    // En Railway la falta de base es una configuracion rota, no un modo local:
+    // salir con 0 dejaba el servicio "SUCCESS" pero sin consumidor.
+    if (process.env.DB_MODE === 'postgres' || process.env.NODE_ENV === 'production') {
+      console.error(
+        'worker: DATABASE_URL ausente con DB_MODE=postgres/NODE_ENV=production; no se arranca la cola.',
+      );
+      process.exitCode = 1;
+      return;
+    }
     console.log('worker: modo fake, sin base; no hay lotes que consumir.');
     return;
   }
 
   const built = buildDeps(config);
-  // I12: el par de modelos debe estar alineado antes de gastar inferencia.
+  // El par se comprueba al arrancar como diagnostico (I12), pero un `vision`
+  // dormido o recien desplegado no puede dejar la cola sin consumidor: cada
+  // item vuelve a comprobar el par y un fallo queda como `VISION_NO_DISPONIBLE`,
+  // que es reintentable. Matar el worker aqui lo dejaba inactivo para siempre
+  // porque un exit 0 no se reinicia.
   try {
     await built.deps.modelPair.ensure();
+    console.log('worker: par de modelos alineado.');
   } catch (error) {
-    console.error(
-      `worker: par de modelos desalineado: ${(error as Error).message}`,
+    console.warn(
+      `worker: vision no disponible al arrancar (${(error as Error).message}); se reintenta por item.`,
     );
-    await built.close();
-    process.exitCode = 1;
-    return;
   }
 
   const runner = new LoteRunner(built.deps, {
@@ -43,7 +54,7 @@ async function main(): Promise<void> {
   process.on('SIGTERM', parar);
 
   console.log(
-    `worker listening (concurrency=${config.workerConcurrency}, lease=${config.workerLeaseSeg}s)`,
+    `worker listening (concurrency=${config.workerConcurrency}, lease=${config.workerLeaseSeg}s, db=${config.databaseUrl ? 'postgres' : 'fake'})`,
   );
   try {
     await runner.iniciar();
