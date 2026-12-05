@@ -17,6 +17,7 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspace @stocky/backend",
     "e2e": "tsx backend/src/scripts/e2e-stub.ts",
+    "db:check": "tsx backend/src/scripts/db-check.ts",
     "migrate": "tsx backend/src/scripts/migrate.ts",
     "purge": "tsx backend/src/scripts/purge.ts",
     "worker": "tsx backend/src/worker.ts",

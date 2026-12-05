@@ -57,6 +57,7 @@ npm run verify:fast   :: typecheck + unitarias + contrato, sin red
 | `npm run typecheck` | TypeScript de todos los workspaces |
 | `npm test` | Vitest (backend) |
 | `npm run verify:fast` | typecheck + test |
+| `npm run db:check` | preflight de Neon; solo imprime datos no secretos |
 | `npm run migrate` | aplica la linea base; **requiere `DATABASE_URL`** |
 | `npm run verify:full` | migra y valida `dev`; falla rapido sin `DATABASE_URL` |
 | `npm run verify:smoke` | salud de produccion, solo lectura; requiere `API_ORIGIN` |

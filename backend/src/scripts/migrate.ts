@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { loadDotEnv } from '../env-load';
+import { loadDotEnv, redactSecrets } from '../env-load';
 import { loadConfig } from '../config';
 import { createPool } from '../db';
 
@@ -28,6 +28,7 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-  console.error('migrate: error', error instanceof Error ? error.message : error);
+  const message = error instanceof Error ? error.message : String(error);
+  console.error('migrate: error', redactSecrets(message));
   process.exitCode = 1;
 });

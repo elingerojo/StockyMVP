@@ -25,21 +25,36 @@ el API acepta una allowlist exacta con credenciales (`CORS_ORIGIN`).
 
 ## 2. Neon `dev` (siguiente paso inmediato)
 
-1. Copia `.env.example` a `.env` (no se versiona) o exporta variables en la shell.
-2. Define `DATABASE_URL` con la cadena de la rama `dev` de Neon.
-3. Aplica la linea base:
+Forma recomendada para no exponer el secreto: crea un `.env` en la raiz con una
+sola linea. El `.env` esta git-ignored y los scripts lo cargan con
+`process.loadEnvFile()`, sin imprimir la cadena.
+
+```dotenv
+DATABASE_URL=postgresql://usuario:clave@ep-xxxx.neon.tech/neondb?sslmode=require
+```
+
+Nunca pegues la cadena en el chat; basta con que el archivo exista. Pasos:
+
+1. Preflight de solo lectura (imprime nombre de base, tablas y extensiones, nunca la URL):
+
+```cmd
+npm run db:check
+```
+
+2. Aplica la linea base (idempotente: reejecutar no falla ni duplica):
 
 ```cmd
 npm run migrate
 ```
 
-Es idempotente (reejecutar no falla ni duplica). Luego:
+3. Gate contra `dev`:
 
 ```cmd
 npm run verify:full
 ```
 
-`verify:full` falla rapido si falta `DATABASE_URL`. Con la base aplicada,
+Los errores se redactan (`redactSecrets`) para que una URL de conexion no
+aparezca en la salida. `verify:full` falla rapido si falta `DATABASE_URL`. Con la base aplicada,
 `build.ts` cambia automaticamente a los repositorios Postgres y a
 `PgSessionStore`; no hay otro interruptor.
 
