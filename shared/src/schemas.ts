@@ -1,10 +1,12 @@
 import { z } from 'zod';
 import {
+  DECISIONES,
   ESTADO_CATALOGO,
   ESTADO_CICLO_VIDA,
   FEEDBACK_RESULTADOS,
   LOTE_TIPOS,
   NIVELES_EXPERIENCIA,
+  SALIDAS,
 } from './constants';
 
 export const uuidSchema = z.string().uuid();
@@ -145,6 +147,28 @@ export const productoMergeSchema = z.object({
   fusionar_ids: z.array(uuidSchema).min(1).max(50),
 });
 export type ProductoMergeInput = z.infer<typeof productoMergeSchema>;
+
+/**
+ * Consulta de `GET /capturas` (F7): la lectura global exige elevación. Con
+ * `pendientes=1` devuelve la cola de triage enriquecida; los filtros de
+ * decisión, salida y motivo sirven a la pantalla de auditoría.
+ */
+export const capturasListQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  decision: z.enum(DECISIONES).optional(),
+  salida: z.enum(SALIDAS).optional(),
+  motivo: z.string().max(60).optional(),
+  pendientes: z.enum(['0', '1']).optional(),
+});
+export type CapturasListQuery = z.infer<typeof capturasListQuerySchema>;
+
+/** `POST /maintenance/purge` (F7): el modo informe no actúa. */
+export const purgaSchema = z.object({
+  modo: z.enum(['informe', 'aplicar']).default('aplicar'),
+  incluir_huerfanos: z.boolean().default(false),
+  limite_tmp: z.coerce.number().int().min(1).max(1000).default(200),
+});
+export type PurgaInput = z.infer<typeof purgaSchema>;
 
 /** Consulta paginada de `GET /skus` (F5). */
 export const skuListQuerySchema = z.object({

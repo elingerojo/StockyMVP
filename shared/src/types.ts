@@ -324,3 +324,100 @@ export interface LoteProgresoEvento {
   fallidos: number;
   actualizado_en: string;
 }
+
+// ---------------------------------------------------------------------------
+// F7 — auditoría, pendientes de triage, métricas y purga
+// ---------------------------------------------------------------------------
+
+/**
+ * Captura auditada (`GET /capturas`). Incluye el Top-12 de candidatos con su
+ * `nivel`, la `latencia_ms` por etapa y la marca de medios retirados. El vector
+ * nunca aparece.
+ */
+export interface CapturaAuditoria {
+  captura_id: string;
+  client_captura_id: string;
+  decision: Decision;
+  motivo: Motivo;
+  salida: Salida;
+  presentacion_version: number;
+  parametros_version: number;
+  candidatos: Candidato[];
+  metricas: Metricas;
+  foto_id: string | null;
+  medios_retirados_en: string | null;
+  latencia_ms: Record<string, number> | null;
+  creado_en: string;
+}
+
+export interface CapturasListResponse {
+  capturas: CapturaAuditoria[];
+}
+
+/** Un fallback no es identidad: vive como estado de la captura (I29). */
+export interface PendienteTriageApi extends CapturaAuditoria {
+  derivado_en: string;
+  antiguedad_dias: number;
+  medios_retirados: boolean;
+  /** `false` mientras no exista un feedback posterior que lo resuelva. */
+  resuelto: boolean;
+}
+
+export interface PendientesResponse {
+  capturas: PendienteTriageApi[];
+}
+
+/** Latencia agregada (p50/p95 en milisegundos). */
+export interface LatenciaBase {
+  n: number;
+  p50: number | null;
+  p95: number | null;
+}
+
+/** Una etapa de `capturas.latencia_ms` (`vision`, `busqueda`, `decision`, `total`). */
+export interface LatenciaEtapa extends LatenciaBase {
+  etapa: string;
+}
+
+/** Una ruta HTTP normalizada, por ejemplo `GET /api/v1/skus/:id`. */
+export interface LatenciaRuta extends LatenciaBase {
+  clave: string;
+}
+
+export interface InferenciasDia {
+  dia: string;
+  n: number;
+}
+
+export interface MetricasLatenciaResponse {
+  modo: string;
+  por_etapa: LatenciaEtapa[];
+  por_ruta: LatenciaRuta[];
+  inferencias_por_dia: InferenciasDia[];
+}
+
+/** Resultado del barrido de mantenimiento (`POST /maintenance/purge`). */
+export interface PurgaReportApi {
+  modo: 'informe' | 'aplicar';
+  sin_base: boolean;
+  ciclo: {
+    agotados: number;
+    purgados: number;
+    referencias_borradas: number;
+    objetos_borrados: number;
+  };
+  lotes_borrados: number;
+  tmp: {
+    candidatas: number;
+    capturas_selladas: number;
+    filas_borradas: number;
+    objetos_borrados: number;
+    conservadas: number;
+  };
+  huerfanos: {
+    revisados: boolean;
+    encontrados: number;
+    borrados: number;
+  };
+  errores: string[];
+}

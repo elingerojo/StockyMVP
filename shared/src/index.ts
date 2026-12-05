@@ -5,3 +5,4 @@ export * from './completeness';
 export * from './schemas';
 export * from './presentacion';
 export * from './offline';
+export * from './autoguardado';

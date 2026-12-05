@@ -129,6 +129,8 @@ export interface CaptureRecord {
   scores: unknown;
   metricas: Metricas;
   foto_id: string | null;
+  /** F7: marca de retención; el `CHECK` exige `foto_id` nulo al sellarla. */
+  medios_retirados_en: Date | null;
   parametros_version: number;
   presentacion_version: number;
   /** F3: p50/p95 por etapa se leen de aqui (GET /metrics/latencies). */
@@ -136,6 +138,14 @@ export interface CaptureRecord {
   /** F6.5: trazabilidad de la captura producida por un lote. */
   lote_item_id: string | null;
   creado_en: Date;
+}
+
+/** Filtros de `GET /capturas` (F7). `pendientes` cambia la forma de la lista. */
+export interface CaptureListFilters {
+  limit: number;
+  decision?: Decision | null;
+  salida?: Salida | null;
+  motivo?: string | null;
 }
 
 export interface CreateCaptureInput {
@@ -177,11 +187,21 @@ export interface DrilldownRecord {
   creado_en: Date;
 }
 
+/** Un pendiente de triage: la captura derivada, con antigüedad y resolución. */
+export interface PendienteTriage extends CaptureRecord {
+  derivado_en: Date;
+  antiguedad_dias: number;
+  medios_retirados: boolean;
+  /** Existe un feedback posterior a `derivado` que lo resolvió. */
+  resuelto: boolean;
+}
+
 export interface CaptureRepository {
   create(input: CreateCaptureInput): Promise<CaptureRecord>;
   findByClientId(clientCapturaId: string): Promise<CaptureRecord | null>;
   get(id: string): Promise<CaptureRecord | null>;
-  list(limit: number): Promise<CaptureRecord[]>;
+  /** Acepta un limite suelto por compatibilidad; la ruta pasa filtros (F7). */
+  list(filters: CaptureListFilters | number): Promise<CaptureRecord[]>;
   addFeedback(input: {
     captura_id: string;
     resultado: FeedbackResultado;
@@ -197,7 +217,7 @@ export interface CaptureRepository {
     metricas: Metricas | null;
     parametros_version: number;
   }): Promise<DrilldownRecord>;
-  listPendientes(): Promise<CaptureRecord[]>;
+  listPendientes(): Promise<PendienteTriage[]>;
   /** Capturas recientes de un SKU para la ficha (F5). */
   listBySku(skuId: string, limit: number): Promise<CaptureRecord[]>;
 }
