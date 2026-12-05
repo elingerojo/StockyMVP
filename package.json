@@ -24,10 +24,16 @@
     "worker": "npm run worker --workspace @stocky/backend",
     "verify:fast": "npm run typecheck && npm run test",
     "verify:full": "tsx backend/src/scripts/verify-full.ts",
-    "verify:smoke": "tsx backend/src/scripts/verify-smoke.ts"
+    "verify:smoke": "tsx backend/src/scripts/verify-smoke.ts",
+    "iac:typecheck": "tsc --noEmit --strict --target ES2022 --module ESNext --moduleResolution Bundler --skipLibCheck .railway/railway.ts",
+    "iac:plan": "node scripts/railway-iac.mjs plan",
+    "iac:apply": "node scripts/railway-iac.mjs apply"
   },
   "dependencies": {
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"
+  },
+  "devDependencies": {
+    "railway": "^3.20.3"
   }
 }

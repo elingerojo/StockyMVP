@@ -67,45 +67,87 @@ aparezca en la salida. `verify:full` falla rapido si falta `DATABASE_URL`. Con l
 
 ## 4. Railway
 
-- `api`: 1 instancia, mantiene el listener de `pg_notify`.
-- `worker`: proceso aparte, misma imagen, `npm run worker`, `WORKER_CONCURRENCY=1`.
-- `vision`: CPU ~4 GB, modelos cargados una vez en `lifespan`; `/ready` en 503
-  hasta cargar.
+Proyecto `outstanding-rebirth`, un solo entorno: `production`. Los nombres de
+servicio reales son los del workspace de npm, no `api`/`worker`:
+
+| Servicio | Rol | Red privada |
+|---|---|---|
+| `@stocky/backend` | API HTTP + listener de `pg_notify` de SSE, 1 réplica | `stockyapi.railway.internal` |
+| `@stocky/vision` | FastAPI de inferencia, puerto 8000, puede dormir | `stockyvision.railway.internal` |
+| `worker` | **aun no desplegado**: `03-operacion.md` §5 lo exige para consumir la cola | — |
 
 Variables por servicio en [`plans/03-operacion.md`](../plans/03-operacion.md) §5.
 
-### 4.1 Configuracion de build y arranque (Railpack)
+### 4.1 Configuracion de build y arranque (Infrastructure as Code)
 
-El repo se ejecuta con `tsx` sobre TypeScript: **no** hay `dist/` ni salida de
-`tsc` (`noEmit: true`). La deteccion automatica de Railpack no lo sabe y genera
-una build/arranque invalidos (`npm run build -w ...`, `node backend/dist/index.js`).
-Por eso el repo fija los comandos con config-as-code:
+El repo se ejecuta con `tsx` sobre TypeScript: **no** hay `dist/` compilado
+(`noEmit: true`). La deteccion automatica de Railpack no lo sabe y genera una
+build/arranque invalidos. Por eso los comandos se fijan en
+[`.railway/railway.ts`](../.railway/railway.ts) (Infrastructure as Code), que
+sustituye a `railway.json` / `railway.worker.json` (Config as Code,
+**deprecado**; corte duro 2027-01-01). Ambos archivos ya **no existen** en el
+repo, y el panel Config-as-code de cada servicio queda **sin ruta**.
 
-- `railway.json` (servicio `api`):
-  - build: `npm run build`
-  - start: `npm start` (`tsx src/server.ts`)
-  - healthcheck: `GET /health`
-- `railway.worker.json` (servicio `worker`, se elige en Settings > Config-as-code):
-  - build: `npm run build`
-  - start: `npm run worker` (`tsx src/worker.ts`)
+Estado declarado hoy:
+
+- `@stocky/backend`
+  - build: `npm run build -w @stocky/shared && npm run build -w @stocky/backend`
+  - start: `node backend/dist/index.js` (lanzador de `tsx`, ver `make-dist.mjs`)
+  - healthcheck: `GET /health` (120 s) · restart `ON_FAILURE` x10 · `sfo` x1
+  - `watchPatterns: ["/backend/**"]`
+- `@stocky/vision`
+  - build: `RAILPACK` sin `buildCommand` · `watchPatterns: ["/vision/**"]`
+  - `rootDirectory: vision` · `sleepApplication: true` · `sfo` x1
+
+Reglas que cuestan caro si se ignoran (ambas ya se comprobaron en este repo):
+
+1. **El grafo es autoritativo para todo el entorno.** Un servicio que exista en
+   Railway y no este declarado se planifica para **borrado**. Declarar solo
+   `@stocky/backend` produjo `- Delete service @stocky/vision`: no apliques un
+   plan con destroys que no esperas.
+2. **El nombre debe coincidir exactamente** con el servicio de Railway. Usar
+   `api` o `worker` crea servicios nuevos vacios en vez de adoptar los
+   existentes.
+
+Como se aplica. Railway **no** lee `.railway/` al desplegar: el diff y el apply
+los ejecuta la CLI desde el directorio enlazado.
+
+```cmd
+npm install -g @railway/cli   rem >= 5.42.1
+railway login
+railway link -p outstanding-rebirth -e production
+npm run iac:plan              rem diff contra el entorno enlazado
+npm run iac:apply             rem aplica (--yes omite confirmaciones)
+```
 
 Notas:
 
+- Los scripts `iac:*` pasan por [`scripts/railway-iac.mjs`](../scripts/railway-iac.mjs).
+  Es necesario en Windows: `railway/iac` valida la version con
+  `execFileSync(process.env._ || "railway", ["--version"])`, y ahi `_` no existe
+  y el shim es `.cmd`, que `execFileSync` no puede lanzar. El wrapper apunta `_`
+  al `railway.exe` real y evita el falso error "requires Railway CLI 5.42.1".
+- `.railway/railway.ts` importa `railway/iac`, por eso `railway` esta en
+  `devDependencies`: solo se necesita para `plan`/`apply`, nunca en runtime.
+  `npm run iac:typecheck` lo valida contra los tipos del SDK.
+- Un servicio **no puede** estar gobernado a la vez por `railway.json` /
+  `railway.toml` y por IaC. Settings > Config-as-code debe quedar **sin ruta**
+  (el panel muestra "Add File Path"): no agregues ninguna. Desde 2026-08-28 un
+  servicio que nunca uso Config as Code ya no puede optar por ella.
+- Las variables siguen gestionandose en el dashboard (§5): estan declaradas con
+  `preserve()`, que conserva el valor que Railway ya tiene sin exponerlo en el
+  archivo. Un plan no las muestra como cambios.
 - `tsx` y `typescript` viven en `dependencies`: Railway instala con
   `NODE_ENV=production`, que omite `devDependencies`, y ambos se usan en runtime.
-- `npm run build` usa `--workspaces --if-present`; cada workspace declara su
-  propio `build` con `tsc --noEmit`.
-- El `build` del backend ademas genera `backend/dist/index.js` y
-  `backend/dist/worker.js` (`scripts/make-dist.mjs`): lanzadores de 3 lineas que
-  registran el loader de `tsx` e importan el `.ts` real. Asi el comando de
-  arranque `node backend/dist/index.js` que Railway/Railpack detecta (o que este
-  fijado en el servicio) funciona sin compilar a JS. `dist/` esta git-ignored: se
-  produce en cada build.
-- El Start Command configurado en el dashboard del servicio **tiene prioridad**
-  sobre `railway.json`; ambos caminos funcionan (`node backend/dist/index.js` o
-  `npm start`). Para el worker: `node backend/dist/worker.js` o `npm run worker`.
-- Si se despliega desde otra rama/repo, estos archivos deben estar en ese
-  commit; si no, Railway vuelve a la deteccion automatica.
+- El `build` del backend genera `backend/dist/index.js` y
+  `backend/dist/worker.js` (`scripts/make-dist.mjs`). `dist/` esta git-ignored.
+- Los campos Build Command / Start Command del dashboard son **salida** de
+  `iac:apply`, no entrada: reaparecen solo al aplicar, y cualquier edicion manual
+  se revierte en el siguiente apply. Cambiar build/start se hace en el archivo y
+  se aplica, no en el dashboard.
+- Los cambios *staged* del dashboard (pendientes de commit) conviven con IaC y
+  pueden revertirla al confirmarse. Antes de aplicar, o despues de hacerlo,
+  revisa que no quede un patch pendiente que borre build/start.
 
 ## 5. Cloudflare Worker
 
