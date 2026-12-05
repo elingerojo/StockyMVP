@@ -1,9 +1,10 @@
 // =====================================================================
 // Railway Infrastructure as Code
 // ---------------------------------------------------------------------
-// Desired state for the `outstanding-rebirth` project (environment
-// `production`). Replaces the retired Config as Code files
-// (railway.json / railway.worker.json), already removed from the repo.
+// Desired state for the `outstanding-rebirth` project. The only
+// environment is `dev`: the PoC `production` environment was deleted, so
+// there is nothing to keep in sync with it. Replaces the retired Config
+// as Code files (railway.json / railway.worker.json), removed from the repo.
 //
 // This file is NOT read by Railway at deploy time. It is diffed against
 // the live environment by the Railway CLI:
@@ -17,9 +18,10 @@
 // TWO HARD RULES, both learned the expensive way:
 //
 // 1. Service names MUST match the existing Railway services. The project
-//    has `@stocky/backend` and `@stocky/vision`; there is no `api` or
-//    `worker` service, so using those names creates duplicates instead of
-//    adopting the existing ones.
+//    has `@stocky/backend` and `@stocky/vision`, which play the `api` and
+//    `vision` roles of the plan. The queue consumer is the first service
+//    this file CREATES, and it is born as `@stocky/worker` to keep the
+//    same naming, not as `worker`.
 // 2. The graph is AUTHORITATIVE for the whole environment: any service
 //    present in Railway but missing here is planned for DELETION. Every
 //    service in the project must be declared below.
@@ -40,7 +42,9 @@ export default defineRailway(() => {
       builder: "RAILPACK",
       buildCommand: "npm run build -w @stocky/shared && npm run build -w @stocky/backend",
       buildEnvironment: "V3",
-      watchPatterns: ["/backend/**"],
+      // `shared` es dependencia compilada del backend: si cambia y no se
+      // vigila, un push a `shared/` deja el servicio con codigo viejo.
+      watchPatterns: ["/backend/**", "/shared/**"],
     },
     deploy: {
       startCommand: "node backend/dist/index.js",
@@ -106,7 +110,9 @@ export default defineRailway(() => {
     // `iac:plan` que ni `domains: []` ni `serviceDomains: { "<dominio>": null }`
     // planean un solo cambio, asi que retirar el dominio es una accion de
     // plataforma y se hace una sola vez:
-    //   railway domain delete stockyvision-production.up.railway.app --service @stocky/vision --yes
+    //   railway domain delete <dominio> --service @stocky/vision -e dev --yes
+    // Hoy `dev` no tiene ese dominio: el que existia vivia en el entorno
+    // `production`, que ya fue borrado.
     // ademas, el servicio se protege solo: si detecta `RAILWAY_PUBLIC_DOMAIN`
     // responde 403 en /internal/embed y nunca se declara listo
     // (ver vision/app/main.py). Esa guarda es la que si vive en el repo.
@@ -130,17 +136,55 @@ export default defineRailway(() => {
     },
   });
 
-  // --- worker: NOT declared yet --------------------------------------
-  // The project has no worker service today. Adding one creates a real,
-  // billable process that polls the job queue and needs its own copy of
-  // the backend variables, so it is a deliberate step, not a rename.
-  // When the service exists in Railway (same repo, start
-  // `npm run worker`), declare it here and add it to `resources`.
-  // Do not declare it before it exists, or apply creates an unconfigured
-  // duplicate.
+  // --- @stocky/worker: consumidor de la cola de lotes ----------------
+  // Tercer servicio del plan (`00-referencia.md` §5: "worker, proceso
+  // aparte, misma imagen"). Comparte imagen y build con la API; solo
+  // cambia el entry point. Se arranca `node backend/dist/worker.js`, que
+  // es el equivalente desplegable de `npm run worker` (`make-dist.mjs`
+  // genera ese lanzador). Sin dominio publico y sin etiqueta de red:
+  // nadie le habla de entrada, el saca trabajo de la tabla `lotes`.
+  //
+  // En F0 el proceso arranca, valida la config y termina con exit 0,
+  // porque el consumo `SKIP LOCKED` llega en F6.5. Con ON_FAILURE un
+  // exit 0 no se reinicia, asi que el servicio no cuesta nada mientras
+  // no tenga trabajo que hacer.
+  //
+  // Las variables NO se copian: se referencian las del backend
+  // (`backend.env.X`). El secreto vive en un solo sitio y el worker sigue
+  // cualquier cambio, incluido DATABASE_URL.
+  const worker = service("@stocky/worker", {
+    source: github("elingerojo/StockyMVP", {
+      branch: "main",
+      checkSuites: false,
+    }),
+    build: {
+      builder: "RAILPACK",
+      buildCommand: "npm run build -w @stocky/shared && npm run build -w @stocky/backend",
+      buildEnvironment: "V3",
+      watchPatterns: ["/backend/**", "/shared/**"],
+    },
+    deploy: {
+      startCommand: "node backend/dist/worker.js",
+      restartPolicyType: "ON_FAILURE",
+      restartPolicyMaxRetries: 10,
+    },
+    replicas: { sfo: 1 },
+    env: {
+      DATABASE_URL: backend.env.DATABASE_URL,
+      DB_MODE: backend.env.DB_MODE,
+      NODE_ENV: backend.env.NODE_ENV,
+      R2_ACCESS_KEY_ID: backend.env.R2_ACCESS_KEY_ID,
+      R2_BUCKET: backend.env.R2_BUCKET,
+      R2_ENDPOINT: backend.env.R2_ENDPOINT,
+      R2_MODE: backend.env.R2_MODE,
+      R2_SECRET_ACCESS_KEY: backend.env.R2_SECRET_ACCESS_KEY,
+      VISION_MODE: backend.env.VISION_MODE,
+      VISION_URL: backend.env.VISION_URL,
+    },
+  });
 
   // `name` is a label only; the target project comes from `railway link`.
   return project("outstanding-rebirth", {
-    resources: [backend, vision],
+    resources: [backend, worker, vision],
   });
 });

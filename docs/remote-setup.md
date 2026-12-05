@@ -80,15 +80,34 @@ renombrar entornos, asi que `dev` se creo con
 variables) y el viejo se borro con `railway environment delete production`.
 La produccion real se crea en PE14, con Neon y R2 de produccion.
 
-Los servicios se llaman `@stocky/backend` y `@stocky/vision`, no `api`/`worker`.
-El primero coincide con su workspace npm; el segundo es el servicio **Python** y
-solo comparte la forma del nombre, no es un paquete npm:
+Los servicios se llaman `@stocky/backend`, `@stocky/vision` y `@stocky/worker`;
+el plan los llama `api`, `vision` y `worker`. El primero y el tercero coinciden
+con su rol en el repo; el segundo es el servicio **Python** y solo comparte la
+forma del nombre, no es un paquete npm:
 
 | Servicio | Rol | Red privada |
 |---|---|---|
 | `@stocky/backend` | API HTTP + listener de `pg_notify` de SSE, 1 réplica | `stockyapi.railway.internal` |
 | `@stocky/vision` | FastAPI de inferencia, puerto 8000, puede dormir | `stockyvision.railway.internal` |
-| `worker` | **aun no desplegado**: `03-operacion.md` §5 lo exige para consumir la cola | — |
+| `@stocky/worker` | consumidor de la cola de lotes, misma imagen que la API | `stockyworker.railway.internal` |
+
+`@stocky/worker` se provisionó en F0 con `node backend/dist/worker.js`, que es el
+equivalente desplegable de `npm run worker` (`backend/scripts/make-dist.mjs`
+genera ese lanzador). **Hoy el proceso arranca, valida config y sale con código
+0**: el consumo `SKIP LOCKED` llega en F6.5, y con `restartPolicyType:
+ON_FAILURE` un exit 0 no se reinicia, así que no cuesta nada mientras no tenga
+trabajo. El log del primer despliegue lo confirma:
+
+```
+worker: base detectada; el consumo de lotes llega en F6.5.
+Stopping VM for replica 1
+```
+
+No copia variables: las **referencia** a las del backend desde
+[`railway.ts`](../.railway/railway.ts) (`backend.env.DATABASE_URL`), de modo que
+el secreto vive en un solo sitio y el worker sigue cualquier cambio. La
+referencia es lo que produce esa línea: sin ella el worker diría `modo fake, sin
+base`, así que el log es también la prueba de que `DATABASE_URL` resolvió.
 
 Variables por servicio en [`plans/03-operacion.md`](../plans/03-operacion.md) §5.
 
