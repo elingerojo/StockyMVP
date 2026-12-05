@@ -306,6 +306,7 @@ import {
         }
         <button
           type="button"
+          data-testid="nueva-captura"
           (click)="nueva.emit()"
           class="self-start text-xs text-slate-400 hover:text-slate-200"
         >

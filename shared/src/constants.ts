@@ -81,6 +81,16 @@ export type LoteEnqueueCode = keyof typeof LOTE_ENQUEUE_CODES;
 /** Default cap; the effective value comes from LOTE_MAX_ITEMS in the environment. */
 export const DEFAULT_LOTE_MAX_ITEMS = 5;
 
+/** Estados de un item de lote (00 §10). `OK` y `OMITIDO` liberan la foto. */
+export const LOTE_ITEM_ESTADOS = [
+  'PENDIENTE',
+  'PROCESANDO',
+  'OK',
+  'ERROR',
+  'OMITIDO',
+] as const;
+export type LoteItemEstado = (typeof LOTE_ITEM_ESTADOS)[number];
+
 /** D21: version of the rule that translates motivo into salida. */
 export const PRESENTACION_VERSION = 1;
 

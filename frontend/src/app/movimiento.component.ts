@@ -7,7 +7,8 @@ import {
   output,
   signal,
 } from "@angular/core";
-import { StockyApi, mensajeDeError } from "./api";
+import { StockyApi, esFalloDeRed, mensajeDeError, type MovimientoInput } from "./api";
+import { ColaOffline } from "./offline/cola-offline.service";
 
 type Verbo = "entrada" | "venta" | "merma" | "devolucion" | "ajuste";
 
@@ -143,6 +144,7 @@ const VERBOS: readonly { tipo: Verbo; etiqueta: string; signo: string }[] = [
 })
 export class MovimientoComponent {
   private readonly api = inject(StockyApi);
+  private readonly cola = inject(ColaOffline);
 
   readonly skuId = input.required<string>();
   readonly codigo = input<string | null>(null);
@@ -189,21 +191,32 @@ export class MovimientoComponent {
     this.ocupado.set(true);
     this.error.set(null);
     this.aviso.set(null);
+
+    const movimiento: MovimientoInput = {
+      sku_id: this.skuId(),
+      tipo: this.tipo(),
+      cantidad: this.cantidad(),
+      client_movimiento_id: this.clientMovimientoId,
+      ...(this.nota().trim() ? { nota: this.nota().trim() } : {}),
+      ...(this.tipo() === "ajuste" ? { signo: this.signo() } : {}),
+    };
+
     try {
-      const response = await this.api.registrarMovimiento({
-        sku_id: this.skuId(),
-        tipo: this.tipo(),
-        cantidad: this.cantidad(),
-        client_movimiento_id: this.clientMovimientoId,
-        ...(this.nota().trim() ? { nota: this.nota().trim() } : {}),
-        ...(this.tipo() === "ajuste" ? { signo: this.signo() } : {}),
-      });
+      const response = await this.api.registrarMovimiento(movimiento);
       this.aviso.set(`Movimiento registrado. Stock: ${response.stock}.`);
       this.aplicado.emit({ stock: response.stock });
       // Un movimiento nuevo exige otro identificador de idempotencia.
       this.clientMovimientoId = crypto.randomUUID();
     } catch (error) {
-      this.error.set(mensajeDeError(error));
+      // Sin red, el libro no se pierde: espera en la cola con su client_movimiento_id.
+      if (esFalloDeRed(error) && (await this.cola.encolarMovimiento(movimiento))) {
+        this.aviso.set(
+          "Sin red: el movimiento quedó en la cola local y se registrará al volver la conexión.",
+        );
+        this.clientMovimientoId = crypto.randomUUID();
+      } else {
+        this.error.set(mensajeDeError(error));
+      }
     } finally {
       this.ocupado.set(false);
     }

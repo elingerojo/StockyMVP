@@ -19,7 +19,8 @@ existe en el repositorio** para no deducirlo de nuevo.
 | **F3** | **Completa y verificada en `dev`** | Visión real `onnx` desplegada (`b560881`, Python 3.12.16), `/ready` y `/health/model-pair` en 200, captura live 201 `ALTA_MANUAL`/`cold_start` con `latencia_ms.vision=7837`, `verify:full` y `verify:connectivity` en verde |
 | **F4** | **Completa (local, `fake`)** | `ObjectStorage` fake/live R2 con estanterías `tmp/` y `catalogo/`, `POST /fotos` con token opaco y EXIF eliminado, alta transaccional con `faltantes`, medoid de `skus.color_lab`, variante y promoción, catálogos operativos, `PATCH /skus/:id` de borrador y pantalla de alta por pasos |
 | **F5** | **Completa (local, `fake`)** | Libro de stock derivado (`POST /movimientos` idempotente y sin negativos), consulta paginada de SKU, ficha con stock/movimientos/historial, edición ligera con `sku_ediciones`/`producto_ediciones`, `archivar`/`reactivar`/`merge`, y pantallas de ficha y movimiento |
-| **F6–F10** | Pendientes | Ver [`plans/02-fases.md`](../plans/02-fases.md) |
+| **F6** | **Completa (local, `fake`)** | Cola IndexedDB con captura, movimiento y foto de Bandeja; política pura en `shared`; backoff y reconciliación; Bandeja con tope `LOTE_MAX_ITEMS`, selección múltiple y descarte explícito; Service Worker del shell cacheado; e2e de Playwright en verde (cola offline y Bandeja) |
+| **F7–F10** | Pendientes | Ver [`plans/02-fases.md`](../plans/02-fases.md) |
 
 ## F0 — Esqueleto y aprovisionamiento
 
@@ -351,6 +352,96 @@ real bajo `dev/` con copia y borrado.
 `npm run verify:fast` queda en **116 pruebas** y typecheck en los tres
 workspaces. `verify:full` incorpora `checkLedger`; su ejecución contra Neon
 `dev` queda pendiente de credenciales en el entorno de esta sesión.
+
+## F6 — Cola offline y Bandeja (cerrada en local)
+
+### Lo agregado
+
+- `shared/src/offline.ts` (exportado por `shared`): política **pura** de la
+  cola. `clasificarFalloCola` separa `reintentar`, `fallo_terminal` y
+  `decision_humana`; `trasFallo` aplica el backoff acotado (1 s → 2 s → … →
+  60 s, máximo `MAX_INTENTOS_COLA`); `accionBandeja`, `liberaFotoDeBandeja`,
+  `elegirDescartePorCuota`, `contarCola` y `antiguedadTexto` concentran las
+  reglas de D31. El navegador no decide nada que no esté aquí.
+- `frontend/src/app/offline/cola.ts`: único almacén IndexedDB
+  (`stocky-offline`). Tres tipos en el mismo store (`captura`, `movimiento`,
+  `bandeja`), más `meta` (último `flags.puede_lote`) y `resultados` (las
+  respuestas ya resueltas). Si la cuota del navegador se llena, descarta el
+  pendiente más antiguo que **no** sea de la Bandeja y lo informa; una foto de
+  la Bandeja solo se libera por acción explícita o por captura resuelta.
+- `frontend/src/app/offline/cola-offline.service.ts`: sincronización
+  secuencial (sin paralelismo por elemento) al recuperar red o foco, con un
+  único temporizador de reintento por el `proximo_intento_en` más cercano y el
+  mismo `client_captura_id`/`client_movimiento_id`. `VALIDACION`/`IMAGEN_INVALIDA`
+  quedan `failed` sin reintento; `409`, `401` y `403` piden decisión humana.
+  El último `flags` de una captura se persiste para que la Bandeja sobreviva a
+  recargar sin inventar el nivel.
+- `frontend/src/app/cola.component.ts`: estado `pending` visible con contador,
+  antigüedad por elemento, error del último fallo y descarte con confirmación
+  antes de sincronizar.
+- `frontend/src/app/bandeja.component.ts`: tope `LOTE_MAX_ITEMS` desde
+  `shared`, antigüedad por foto, estados `capturada`/`en_lote`/`fallida`,
+  selección múltiple con barra contextual para enviar o descartar el bloque y
+  descarte individual confirmado. Al llegar al tope la acción principal es
+  enviar.
+- `frontend/src/app/app.component.ts`: la captura sin red se encola con su
+  `client_captura_id` en vez de perderse; con `puede_lote` se puede añadir a la
+  Bandeja, y los resultados resueltos se pueden abrir desde la pantalla
+  inicial. `frontend/src/app/movimiento.component.ts` encola el movimiento con
+  su `client_movimiento_id` cuando el fallo es de red.
+- `frontend/public/sw.js` + `frontend/src/main.ts`: Service Worker del shell
+  (red primero en navegación, cache primero en assets, sin tocar `/api/*` ni
+  `/files/*`). Se registra solo en contexto seguro fuera de `localhost`, y el
+  build lo copia a `dist/browser/sw.js`.
+
+### Reglas que quedan fijas
+
+- La Bandeja solo se abre con `puede_lote` verdadero. Si el nivel baja con
+  fotos dentro, se envían igual (en F6 como capturas individuales) y ninguna se
+  descarta sola.
+- En F6 la Bandeja se resuelve con `POST /capturas` individuales: el lote real
+  `POST /lotes`, el worker y el SSE llegan en F6.5. La cola ya guarda los
+  `client_*_id` que ese lote reutilizará.
+- El descarte es siempre explícito y con confirmación; la única excepción es la
+  cuota local, que retira el pendiente más antiguo y nunca una foto de Bandeja.
+- `backend/src/experience.ts` lee `configuracion.nivel_experiencia` al arrancar
+  (`server.ts`), así que el nivel persistente manda sobre el default en
+  memoria. `GET /experience` y la escritura del nivel siguen en F8; por eso
+  `puede_lote` llega por `CapturaResponse.flags` y se guarda en IndexedDB.
+
+### E2e de Playwright
+
+- `@playwright/test` está en `devDependencies` y Chromium quedó instalado con
+  `npx playwright install chromium`.
+- [`playwright.config.ts`](../playwright.config.ts) sirve
+  `frontend/dist/browser` con [`scripts/serve-dist.mjs`](../scripts/serve-dist.mjs)
+  (fallback de SPA, `sw.js` sin cache) y fuerza el Service Worker con `?sw=1`;
+  `http://127.0.0.1` es contexto seguro.
+- [`e2e/offline.spec.ts`](../e2e/offline.spec.ts): dos pruebas locales con API
+  mockeado.
+  1. Captura sin red → aparece la cola → recarga sin red (shell desde el SW e
+     IndexedDB intacto) → reconexión con backoff vencido → una sola captura
+     aceptada.
+  2. Bandeja: la primera captura fija `puede_lote`, dos fotos sobreviven a
+     recargar, se selecciona una, se descarta con confirmación sin un solo POST
+     y la restante se envía.
+- [`e2e/offline-dev.spec.ts`](../e2e/offline-dev.spec.ts): la aceptación 7 real
+  contra el Worker de `dev`. Se salta solo si faltan `E2E_ORIGIN` y
+  `E2E_TOKEN` (una invitación de un solo uso); nunca apunta a producción.
+
+### Resultado del gate
+
+- `npm run verify:fast`: **131 pruebas** (15 nuevas de la política offline y
+  del nivel persistente) y typecheck en los tres workspaces. Se ejecutó dos
+  veces seguidas para comprobar estabilidad; `backend/vitest.config.ts` usa un
+  solo fork porque en Windows tinypool cerraba un worker a mitad de la corrida.
+- `npm run e2e`: construye el frontend y corre Playwright; **2 passed, 1
+  skipped** (la de `dev`, por falta de `E2E_ORIGIN`/`E2E_TOKEN`).
+- `dist/browser/sw.js` se genera en el build.
+
+La aceptación 7 sigue pendiente de ejecutarse contra `dev` real: el spec ya
+existe y corre localmente, pero necesita el despliegue, una invitación de un
+solo uso y el nivel `intermedio` en `configuracion` (ver más abajo).
 
 ## Convenciones que las siguientes fases deben respetar
 

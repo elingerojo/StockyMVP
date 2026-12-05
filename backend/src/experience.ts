@@ -1,4 +1,5 @@
-import type { Flags, NivelExperiencia } from '@stocky/shared';
+import type { Pool } from 'pg';
+import { NIVELES_EXPERIENCIA, type Flags, type NivelExperiencia } from '@stocky/shared';
 
 /**
  * Nivel de experiencia: no es credencial, limita lo disponible *todavia*.
@@ -16,6 +17,26 @@ export class ExperienceService {
 
   constructor(initial: NivelExperiencia = 'principiante') {
     this.nivel = initial;
+  }
+
+  /**
+   * Lee el nivel persistente de `configuracion` al arrancar. El seed de la
+   * linea base es `principiante`; elevarlo es una escritura de F8. Sin base,
+   * se conserva el default en memoria.
+   */
+  async cargarNivel(db: Pool | null): Promise<void> {
+    if (!db) return;
+    try {
+      const { rows } = await db.query<{ valor: unknown }>(
+        "SELECT valor FROM configuracion WHERE clave = 'nivel_experiencia'",
+      );
+      const valor = rows[0]?.valor;
+      if (typeof valor === 'string' && (NIVELES_EXPERIENCIA as readonly string[]).includes(valor)) {
+        this.nivel = valor as NivelExperiencia;
+      }
+    } catch {
+      // Configuracion ausente o ilegible: el default no rompe el arranque.
+    }
   }
 
   getNivel(): NivelExperiencia {

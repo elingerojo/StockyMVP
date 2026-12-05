@@ -7,6 +7,9 @@ loadDotEnv();
 
 const config = loadConfig();
 const built = buildDeps(config);
+// F6: la Bandeja depende de `puede_lote`; el nivel persistente manda sobre el
+// default en memoria. La escritura del nivel llega con F8.
+await built.deps.experience.cargarNivel(built.deps.db);
 const app = createApp(built.deps);
 
 const server = app.listen(config.port, () => {

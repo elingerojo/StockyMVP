@@ -1,23 +1,27 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from "@angular/core";
 import { categoriaSugerida, type CapturaResponse, type CatalogWriteResult } from "@stocky/shared";
-import { StockyApi, mensajeDeError, type SesionActual } from "./api";
+import { StockyApi, esFalloDeRed, mensajeDeError, type SesionActual } from "./api";
 import { AltaComponent } from "./alta.component";
+import { BandejaComponent } from "./bandeja.component";
+import { ColaComponent } from "./cola.component";
 import { FichaComponent } from "./ficha.component";
 import { comprimirFoto, nuevoClientCapturaId } from "./foto";
 import { cuerpoDeEnrolar, leerTokenDeFragmento } from "./invitacion";
+import { ColaOffline } from "./offline/cola-offline.service";
 import { ResultadoComponent } from "./resultado.component";
 
 type ApiEstado = "sin-probar" | "ok" | "error";
 
 /**
- * PWA del operador (F2): captura una pieza, llama a `POST /capturas` y muestra
- * la pantalla de resultado conmutada por `salida`. La Bandeja y la cola offline
- * llegan en F6; aquí cada foto se resuelve al instante con red.
+ * PWA del operador. Identifica una pieza con `POST /capturas` y muestra la
+ * pantalla de resultado conmutada por `salida`. Desde F6 una captura o un
+ * movimiento sin red se encolan en IndexedDB, y con `puede_lote` la captura
+ * puede ir a la Bandeja sin esperar la decision.
  */
 @Component({
   selector: "app-root",
   standalone: true,
-  imports: [ResultadoComponent, AltaComponent, FichaComponent],
+  imports: [ResultadoComponent, AltaComponent, FichaComponent, ColaComponent, BandejaComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <main class="mx-auto flex min-h-dvh w-full max-w-md flex-col gap-6 px-5 py-8">
@@ -76,6 +80,32 @@ type ApiEstado = "sin-probar" | "ok" | "error";
         </p>
       }
 
+      @if (cola.aviso(); as texto) {
+        <p
+          class="flex items-start justify-between gap-3 rounded-lg border border-sky-800/60 bg-sky-950/40 p-3 text-sm text-sky-200"
+          role="status"
+        >
+          <span>{{ texto }}</span>
+          <button
+            type="button"
+            (click)="cola.aviso.set(null)"
+            class="shrink-0 text-xs text-sky-400 hover:text-sky-200"
+            aria-label="Cerrar aviso"
+          >
+            Cerrar
+          </button>
+        </p>
+      }
+
+      @if (cola.conteo().totalPendiente > 0 || cola.conteo().fallidos > 0) {
+        <app-cola
+          [entradas]="pendientesDeCola()"
+          [sincronizando]="cola.sincronizando()"
+          (descartar)="descartarDeCola($event)"
+          (sincronizar)="sincronizarCola()"
+        />
+      }
+
       @if (!sesionLista()) {
         <p class="text-sm text-slate-500">Comprobando la sesión del aparato...</p>
       } @else if (!sesion()) {
@@ -110,6 +140,59 @@ type ApiEstado = "sin-probar" | "ok" | "error";
         />
       } @else {
         <section class="flex flex-col gap-4">
+          @if (cola.puedeLote() || cola.bandeja().length > 0) {
+            <app-bandeja
+              [entradas]="cola.bandeja()"
+              [tope]="cola.topeBandeja"
+              [sincronizando]="cola.sincronizando()"
+              [puedeLote]="cola.puedeLote()"
+              (enviar)="enviarBandeja($event)"
+              (descartar)="descartarDeCola($event)"
+              (descartarSeleccion)="descartarVariasDeCola($event)"
+            />
+            @if (cola.puedeLote()) {
+              <input
+                #inputRafaga
+                type="file"
+                accept="image/*"
+                capture="environment"
+                class="hidden"
+                data-testid="input-rafaga"
+                (change)="agregarARafaga($event)"
+              />
+              <button
+                type="button"
+                (click)="inputRafaga.click()"
+                [disabled]="cola.accionBandeja() === 'enviar_o_descartar' || cola.sincronizando()"
+                class="w-full rounded-lg border border-emerald-700/60 bg-emerald-950/30 px-4 py-2.5 text-sm font-medium text-emerald-200 disabled:opacity-40"
+              >
+                {{
+                  cola.accionBandeja() === "enviar_o_descartar"
+                    ? "Bandeja llena: envía o descarta una foto"
+                    : "Añadir otra foto a la Bandeja (ráfaga)"
+                }}
+              </button>
+            }
+          }
+
+          @if (cola.resultados().length > 0) {
+            <section class="flex flex-col gap-2 rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+              <p class="text-[11px] font-medium uppercase tracking-wider text-slate-500">
+                Resultados recientes
+              </p>
+              @for (resultado of cola.resultados(); track resultado.captura_id) {
+                <button
+                  type="button"
+                  (click)="abrirResultado(resultado)"
+                  class="flex items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950/50 px-3 py-2 text-left text-sm hover:border-slate-600"
+                >
+                  <span class="truncate">{{ resultado.salida }} · {{ resultado.motivo }}</span>
+                  <span class="shrink-0 text-[11px] text-slate-500">ver</span>
+                </button>
+              }
+            </section>
+          }
+
           @if (preview(); as src) {
             <img
               [src]="src"
@@ -131,6 +214,7 @@ type ApiEstado = "sin-probar" | "ok" | "error";
             accept="image/*"
             capture="environment"
             class="hidden"
+            data-testid="input-captura"
             (change)="seleccionarFoto($event)"
           />
           <button
@@ -143,6 +227,7 @@ type ApiEstado = "sin-probar" | "ok" | "error";
           </button>
           <button
             type="button"
+            data-testid="identificar"
             (click)="identificar()"
             [disabled]="!foto() || ocupado()"
             class="w-full rounded-lg bg-slate-100 px-4 py-3 text-sm font-semibold text-slate-900 disabled:opacity-40"
@@ -150,8 +235,9 @@ type ApiEstado = "sin-probar" | "ok" | "error";
             {{ ocupado() ? "Identificando..." : "Identificar pieza" }}
           </button>
           <p class="text-xs leading-relaxed text-slate-500">
-            La Bandeja y el modo ráfaga llegan con la cola offline; aquí cada foto se resuelve al
-            instante.
+            Sin red, la captura y el movimiento quedan en la cola local y se reintentan solos al
+            volver la conexión. Con la Bandeja puedes fotografiar varias piezas sin esperar la
+            decisión.
           </p>
         </section>
       }
@@ -160,6 +246,13 @@ type ApiEstado = "sin-probar" | "ok" | "error";
 })
 export class AppComponent {
   private readonly api = inject(StockyApi);
+  protected readonly cola = inject(ColaOffline);
+
+  /** Capturas y movimientos visibles en la cola: pendientes y fallidos. */
+  protected readonly pendientesDeCola = computed(() => [
+    ...this.cola.pendientes(),
+    ...this.cola.fallidos(),
+  ]);
 
   protected readonly apiEstado = signal<ApiEstado>("sin-probar");
   protected readonly sesion = signal<SesionActual | null>(null);
@@ -212,6 +305,7 @@ export class AppComponent {
       window.history.replaceState(null, "", window.location.pathname);
     }
     void this.iniciar();
+    void this.cola.iniciar();
   }
 
   private async iniciar(): Promise<void> {
@@ -284,8 +378,17 @@ export class AppComponent {
     this.aviso.set(null);
     try {
       const captura = await this.api.identificar({ photo: foto, clientCapturaId });
+      void this.cola.registrarFlags(captura.flags);
       this.respuesta.set(captura);
     } catch (error) {
+      // Sin red, la foto no se pierde: espera en la cola con su client_captura_id.
+      if (esFalloDeRed(error) && (await this.cola.encolarCaptura(foto, clientCapturaId))) {
+        this.nueva();
+        this.aviso.set(
+          "Sin red: la foto quedó en la cola local y se identificará al volver la conexión.",
+        );
+        return;
+      }
       this.mensaje.set(mensajeDeError(error));
     } finally {
       this.ocupado.set(false);
@@ -359,12 +462,56 @@ export class AppComponent {
     this.mensaje.set(null);
     this.aviso.set(null);
     try {
-      this.respuesta.set(await this.api.drilldown(captura.captura_id, evento.categoriaId));
+      const resultado = await this.api.drilldown(captura.captura_id, evento.categoriaId);
+      void this.cola.registrarFlags(resultado.flags);
+      this.respuesta.set(resultado);
     } catch (error) {
       this.mensaje.set(mensajeDeError(error));
     } finally {
       this.ocupado.set(false);
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // Cola offline y Bandeja (F6)
+  // -------------------------------------------------------------------------
+
+  protected async agregarARafaga(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const archivo = input.files?.[0];
+    input.value = "";
+    if (!archivo) return;
+
+    const comprimida = await comprimirFoto(archivo);
+    const resultado = await this.cola.agregarABandeja(comprimida, nuevoClientCapturaId());
+    if (resultado === "agregado") {
+      this.aviso.set("Foto guardada en la Bandeja. Sigue capturando o envía cuando quieras.");
+    }
+  }
+
+  /** `ids` vacio significa enviar todas las fotos capturadas de la Bandeja. */
+  protected async enviarBandeja(ids: string[]): Promise<void> {
+    this.mensaje.set(null);
+    this.aviso.set(null);
+    await this.cola.enviarBandeja(ids);
+  }
+
+  protected descartarDeCola(id: string): void {
+    void this.cola.descartar(id);
+  }
+
+  protected descartarVariasDeCola(ids: string[]): void {
+    void this.cola.descartarVarias(ids);
+  }
+
+  protected sincronizarCola(): void {
+    void this.cola.sincronizar();
+  }
+
+  protected abrirResultado(resultado: CapturaResponse): void {
+    this.mensaje.set(null);
+    this.aviso.set(null);
+    this.respuesta.set(resultado);
   }
 
   /** Escape no bloqueante: la captura queda pendiente de triage, sin identidad. */

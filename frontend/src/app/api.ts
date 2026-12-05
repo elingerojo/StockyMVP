@@ -90,6 +90,19 @@ function leerCodigo(body: unknown): ApiErrorCode | null {
   return null;
 }
 
+/** Fallo de red o de servicio caido: el elemento se encola y se reintenta. */
+export function esFalloDeRed(error: unknown): boolean {
+  return error instanceof HttpErrorResponse && error.status === 0;
+}
+
+/** Status y `code` estable de un error, tal como los consume la cola offline. */
+export function detalleDeError(error: unknown): { status: number; code: string | null } {
+  if (error instanceof HttpErrorResponse) {
+    return { status: error.status, code: leerCodigo(error.error) };
+  }
+  return { status: 0, code: null };
+}
+
 /** Traduce el sobre de error del API (`code` + `request_id`) a texto de UI. */
 export function mensajeDeError(error: unknown): string {
   if (error instanceof HttpErrorResponse) {
