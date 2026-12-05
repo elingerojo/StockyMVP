@@ -203,17 +203,21 @@ punto de verdad. El equivalente remoto es un push a `main`.
 
 ### 5.1 Despliegue desde GitHub
 
-[`.github/workflows/cloudflare.yml`](../.github/workflows/cloudflare.yml) corre
-en cada push a `main` que toque `frontend/**`, `cloudflare/**`, `wrangler.jsonc`
-o el lockfile: instala con `npm ci`, valida el Worker con `cf:typecheck`,
-construye el frontend y publica con `wrangler deploy`.
+El Worker se despliega con **Workers Builds**: el repositorio de GitHub esta
+conectado al Worker `stocky` en Cloudflare y la configuracion de despliegue sale
+de [`wrangler.jsonc`](../wrangler.jsonc). Un push a `main` construye y publica.
 
-Secretos necesarios (Settings > Secrets and variables > Actions):
+No hay `wrangler deploy` en una laptop ni un flujo de GitHub Actions: existio uno
+y se elimino para que no hubiera dos pipelines escribiendo el mismo Worker.
 
-| Secreto | Para que |
-|---|---|
-| `CLOUDFLARE_API_TOKEN` | scope Workers Scripts:Edit + Account:Read |
-| `CLOUDFLARE_ACCOUNT_ID` | `b96d269e307c145bd7b62d446c857387` |
+Ajustes que la build de Cloudflare necesita (Settings del Worker > Build):
+
+| Ajuste | Valor | Por que |
+|---|---|---|
+| Root directory | `/` | `wrangler.jsonc` vive en la raiz |
+| Build command | `npm run build` | construye `frontend/dist/browser`, que es la carpeta de assets |
+| Deploy command | `npx wrangler deploy` | por defecto |
+| Node version | `24` | `engines.node >= 24` y Angular 22 |
 
 Simetria con el backend: Railway construye desde GitHub con su integracion
 nativa y su configuracion vive en `.railway/railway.ts`. Ningun servicio se
