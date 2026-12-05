@@ -5,7 +5,8 @@
 			"url": "https://docs.mcp.cloudflare.com/mcp",
 			"alwaysAllow": [
 				"search_cloudflare_documentation"
-			]
+			],
+			"disabled": true
 		},
 		"miro-remote": {
 			"command": "npx",
@@ -14,7 +15,7 @@
 				"mcp-remote",
 				"https://mcp.miro.com/"
 			],
-			"disabled": false,
+			"disabled": true,
 			"alwaysAllow": [
 				"canvas_get_canvas_composer_skill",
 				"space_list",
@@ -26,6 +27,62 @@
 				"canvas_update_from_svg",
 				"canvas_read_as_svg",
 				"canvas_search"
+			]
+		},
+		"railway": {
+			"type": "streamable-http",
+			"url": "https://mcp.railway.com",
+			"alwaysAllow": [
+				"fetch-docs",
+				"search-docs",
+				"describe-service"
+			],
+			"disabledTools": [
+				"list-workspaces",
+				"list-projects",
+				"create-project",
+				"create-deployment",
+				"list-services",
+				"describe-environment",
+				"get-staged-changes",
+				"list-variables",
+				"set-variables",
+				"create-bucket",
+				"update-bucket",
+				"delete-bucket",
+				"get-bucket-credentials",
+				"reset-bucket-credentials",
+				"list-domains",
+				"domain-status",
+				"generate-domain",
+				"update-domain",
+				"delete-domain",
+				"retry-domain-certificate",
+				"purge-cdn-cache",
+				"list-feature-flags",
+				"get-feature-flag",
+				"list-deployments",
+				"get-status",
+				"get-logs",
+				"list-traces",
+				"get-trace",
+				"get-tracing",
+				"get-tracing-coverage",
+				"http-requests",
+				"http-error-rate",
+				"http-response-time",
+				"redeploy",
+				"restart-service",
+				"get-deployment-diagnosis",
+				"environment-status",
+				"list-tcp-proxies",
+				"list-webhooks",
+				"create-webhook",
+				"update-webhook",
+				"delete-webhook",
+				"test-webhook",
+				"accept-deploy",
+				"railway-agent"
 			]
 		}
 	}
