@@ -1,0 +1,76 @@
+# =====================================================================
+# Deploy de Cloudflare desde GitHub. Un solo punto de verdad y de
+# sincronizacion: la rama `main` del repositorio.
+#
+# Reglas que este flujo hace cumplir:
+# 1. Nadie despliega desde su maquina: el unico camino es un push a `main`
+#    (o un disparo manual desde GitHub). `npm run cf:deploy` ya no existe.
+# 2. `wrangler.jsonc` sigue siendo la configuracion, asi que el build de CI
+#    y el `wrangler dev` local usan exactamente el mismo archivo.
+# 3. El backend no aparece aqui a proposito: Railway construye desde GitHub
+#    por su integracion nativa, y su configuracion vive en `.railway/railway.ts`.
+#
+# Secretos requeridos en Settings > Secrets and variables > Actions:
+#   CLOUDFLARE_API_TOKEN   token con scope Workers Scripts:Edit + Account:Read
+#   CLOUDFLARE_ACCOUNT_ID  id de la cuenta (b96d269e... en este proyecto)
+# =====================================================================
+
+name: cloudflare
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "frontend/**"
+      - "cloudflare/**"
+      - "wrangler.jsonc"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig.base.json"
+      - ".github/workflows/cloudflare.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: build and deploy worker
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check required secrets
+        env:
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$TOKEN" ] || [ -z "$ACCOUNT" ]; then
+            echo "::error::Faltan CLOUDFLARE_API_TOKEN y/o CLOUDFLARE_ACCOUNT_ID en Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck worker
+        run: npm run cf:typecheck
+
+      - name: Build frontend
+        run: npm run build --workspace @stocky/frontend
+
+      - name: Deploy with wrangler
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy

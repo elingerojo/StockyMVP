@@ -178,8 +178,9 @@ contenedor frio.
 
 ## 5. Cloudflare Worker
 
-Desplegado con Wrangler desde la raiz: [`wrangler.jsonc`](../wrangler.jsonc) y
-[`cloudflare/src/worker.ts`](../cloudflare/src/worker.ts).
+Configuracion: [`wrangler.jsonc`](../wrangler.jsonc) y
+[`cloudflare/src/worker.ts`](../cloudflare/src/worker.ts). El despliegue lo hace
+**GitHub Actions**, nunca una maquina local: ver §5.1.
 
 - Assets: el build del frontend (`frontend/dist/browser`) con
   `not_found_handling: single-page-application`.
@@ -189,14 +190,34 @@ Desplegado con Wrangler desde la raiz: [`wrangler.jsonc`](../wrangler.jsonc) y
   asi `text/event-stream` llega vivo.
 - No reescribe `Set-Cookie` ni cabeceras de autenticacion.
 - `API_ORIGIN` es una var del Worker (hoy el `api` de produccion; cuando exista
-  `dev` se despliega con `wrangler deploy --env dev`).
+  `dev` se pasa con `wrangler deploy --env dev` desde el flujo de CI).
 - URL actual: <https://stocky.elingerojo.workers.dev>
 
 ```cmd
 npm run cf:typecheck   rem valida el Worker contra los tipos
-npm run cf:dev         rem wrangler dev en local
-npm run cf:deploy      rem build del frontend + wrangler deploy
+npm run cf:dev         rem preview local con wrangler; no publica
 ```
+
+`cf:deploy` se elimino a proposito: publicar desde una maquina rompe el unico
+punto de verdad. El equivalente remoto es un push a `main`.
+
+### 5.1 Despliegue desde GitHub
+
+[`.github/workflows/cloudflare.yml`](../.github/workflows/cloudflare.yml) corre
+en cada push a `main` que toque `frontend/**`, `cloudflare/**`, `wrangler.jsonc`
+o el lockfile: instala con `npm ci`, valida el Worker con `cf:typecheck`,
+construye el frontend y publica con `wrangler deploy`.
+
+Secretos necesarios (Settings > Secrets and variables > Actions):
+
+| Secreto | Para que |
+|---|---|
+| `CLOUDFLARE_API_TOKEN` | scope Workers Scripts:Edit + Account:Read |
+| `CLOUDFLARE_ACCOUNT_ID` | `b96d269e307c145bd7b62d446c857387` |
+
+Simetria con el backend: Railway construye desde GitHub con su integracion
+nativa y su configuracion vive en `.railway/railway.ts`. Ningun servicio se
+despliega desde una laptop.
 
 Verificado contra el despliegue: `/` 200 `text/html`, un asset con hash 200
 `text/javascript`, `/admin` 200 `text/html` (fallback de SPA) y `/health`
