@@ -36,8 +36,6 @@ export const SURFACE_RULES: readonly SurfaceRule[] = [
   { group: 'salud', method: 'GET', pattern: '/health/db', access: 'public' },
   { group: 'salud', method: 'GET', pattern: '/health/vision', access: 'public' },
   { group: 'salud', method: 'GET', pattern: '/health/model-pair', access: 'public' },
-  // TEMPORAL F9: sonda de verificación de Sentry en dev; se retira al cerrar.
-  { group: 'salud', method: 'GET', pattern: '/health/sentry-test', access: 'public' },
 
   // Sesión: la invitación es la credencial; el resto exige cookie.
   { group: 'sesion', method: 'POST', pattern: '/api/v1/auth/enrolar', access: 'public' },

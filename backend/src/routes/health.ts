@@ -21,11 +21,6 @@ export function healthRouter(deps: AppDeps): Router {
     });
   });
 
-  // TEMPORAL F9: verifica que un error real llega a Sentry en dev. Se retira al cerrar.
-  router.get('/health/sentry-test', () => {
-    throw new Error(`Sentry dev check ${new Date().toISOString()}`);
-  });
-
   router.get('/health/db', async (_req, res) => {
     if (!deps.db) {
       res.status(200).json({ status: 'ok', mode: 'fake' });
