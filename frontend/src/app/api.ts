@@ -1,0 +1,124 @@
+import { HttpClient, HttpErrorResponse } from "@angular/common/http";
+import { inject, Injectable } from "@angular/core";
+import { firstValueFrom } from "rxjs";
+import type {
+  ApiErrorCode,
+  CapturaResponse,
+  EnrolarInput,
+  FeedbackResultado,
+} from "@stocky/shared";
+
+/** Contrato de `POST /capturas` (multipart) desde el cliente. */
+export interface IdentificarInput {
+  photo: Blob;
+  clientCapturaId: string;
+  categoriaId?: string | null;
+}
+
+/** Contrato de `POST /capturas/:id/feedback`. `sku_id` ausente, nunca `null`. */
+export interface FeedbackEnvio {
+  resultado: FeedbackResultado;
+  sku_id?: string;
+  nota?: string;
+}
+
+export interface SesionActual {
+  id: string;
+  etiqueta: string;
+  elevada_hasta: string | null;
+  expira_en: string;
+}
+
+const MENSAJES: Partial<Record<ApiErrorCode, string>> = {
+  NO_AUTENTICADO: "Este aparato no tiene sesión activa. Canjea una invitación para empezar.",
+  INVITACION_INVALIDA: "La invitación no es válida, ya se usó o expiró.",
+  CREDENCIAL_INVALIDA: "El PIN no es correcto.",
+  IMAGEN_INVALIDA: "La foto no tiene calidad suficiente. Toma otra con mejor luz y sin movimiento.",
+  VISION_NO_DISPONIBLE: "El servicio de visión no está disponible. Intenta de nuevo en un momento.",
+  VALIDACION: "La petición no es válida.",
+  NO_ENCONTRADO: "No se encontró el recurso pedido.",
+  ELEVACION_REQUERIDA: "Esta acción exige elevar la sesión con el PIN de administración.",
+  NIVEL_INSUFICIENTE: "Tu nivel de experiencia todavía no habilita esta acción.",
+};
+
+function leerCodigo(body: unknown): ApiErrorCode | null {
+  if (body && typeof body === "object" && "code" in body) {
+    const code = (body as { code?: unknown }).code;
+    if (typeof code === "string") return code as ApiErrorCode;
+  }
+  return null;
+}
+
+/** Traduce el sobre de error del API (`code` + `request_id`) a texto de UI. */
+export function mensajeDeError(error: unknown): string {
+  if (error instanceof HttpErrorResponse) {
+    if (error.status === 0) return "Sin conexión con el API. Revisa la red e intenta de nuevo.";
+    const code = leerCodigo(error.error);
+    const conocido = code ? MENSAJES[code] : undefined;
+    if (conocido) return conocido;
+    if (error.status === 401) return MENSAJES.NO_AUTENTICADO ?? "Sesión no válida.";
+    if (error.status === 403) return "La sesión no tiene permiso para esta acción.";
+    if (error.status === 422) return "El servidor rechazó los datos de la petición.";
+    return `El API respondió ${error.status}.`;
+  }
+  return "Ocurrió un error inesperado.";
+}
+
+@Injectable({ providedIn: "root" })
+export class StockyApi {
+  private readonly http = inject(HttpClient);
+
+  async salud(): Promise<void> {
+    await firstValueFrom(this.http.get("/health"));
+  }
+
+  /** `null` cuando el aparato no tiene sesión; cualquier otro fallo se propaga. */
+  async sesion(): Promise<SesionActual | null> {
+    try {
+      const respuesta = await firstValueFrom(
+        this.http.get<{ sesion: SesionActual }>("/api/v1/auth/sesion"),
+      );
+      return respuesta.sesion;
+    } catch (error) {
+      if (error instanceof HttpErrorResponse && error.status === 401) return null;
+      throw error;
+    }
+  }
+
+  async enrolar(input: EnrolarInput): Promise<SesionActual> {
+    const respuesta = await firstValueFrom(
+      this.http.post<{ sesion: { id: string; etiqueta: string; expira_en: string } }>(
+        "/api/v1/auth/enrolar",
+        input,
+      ),
+    );
+    // La elevación no existe al enrolar: solo la cookie de sesión.
+    return { ...respuesta.sesion, elevada_hasta: null };
+  }
+
+  async identificar(input: IdentificarInput): Promise<CapturaResponse> {
+    const form = new FormData();
+    form.append("photo", input.photo, "captura.jpg");
+    form.append("client_captura_id", input.clientCapturaId);
+    if (input.categoriaId) form.append("categoria_id", input.categoriaId);
+    return firstValueFrom(this.http.post<CapturaResponse>("/api/v1/capturas", form));
+  }
+
+  /** Repite la búsqueda con el embedding persistido: no se reenvía la foto. */
+  async drilldown(capturaId: string, categoriaId: string): Promise<CapturaResponse> {
+    return firstValueFrom(
+      this.http.post<CapturaResponse>(`/api/v1/capturas/${capturaId}/drilldown`, {
+        categoria_id: categoriaId,
+      }),
+    );
+  }
+
+  async feedback(capturaId: string, body: FeedbackEnvio): Promise<void> {
+    const envio: Record<string, string> = { resultado: body.resultado };
+    if (body.sku_id) envio.sku_id = body.sku_id;
+    if (body.nota) envio.nota = body.nota;
+    await firstValueFrom(
+      this.http.post(`/api/v1/capturas/${capturaId}/feedback`, envio),
+    );
+  }
+}

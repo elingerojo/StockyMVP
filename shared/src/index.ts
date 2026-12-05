@@ -3,3 +3,4 @@ export * from './types';
 export * from './colors';
 export * from './completeness';
 export * from './schemas';
+export * from './presentacion';
