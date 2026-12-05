@@ -16,23 +16,23 @@ Doce fases en orden estricto: de F0 a F10, con F6.5 intercalada entre F6 y F7. C
 
 Entregables:
 
-- `package.json` raíz con workspaces `shared`, `backend`, `vision`, `frontend` y `engines.node >= 24`.
-- `tsconfig.json` por paquete; Node 24 ejecuta TypeScript con type stripping.
-- Scripts raíz: `dev`, `build`, `typecheck`, `test`, `e2e`, `migrate`, `purge`, `worker`, `verify:fast`, `verify:full`, `verify:smoke`.
+- `package.json` raíz con los workspaces npm `shared`, `backend` y `frontend`, y `engines.node >= 24`. `vision` **no** es un workspace npm: es el servicio Python 3.12 + FastAPI de [`00-referencia.md`](00-referencia.md) §5, con su propio `requirements.txt` y `uvicorn app.main:app --host 0.0.0.0 --port $PORT`.
+- `tsconfig.json` por paquete TypeScript; Node 24 ejecuta TypeScript con type stripping. `vision` se tipa y verifica con `pytest`, nunca con `tsc`.
+- Scripts raíz: `dev`, `build`, `typecheck`, `test`, `e2e`, `migrate`, `purge`, `worker`, `verify:fast`, `verify:full`, `verify:smoke`; y `vision:dev` / `vision:test` para el servicio Python.
 - `.env.example`, `.env.example.api`, `.env.example.frontend`, `.env.example.vision` con placeholders y la matriz de [`03-operacion.md`](03-operacion.md).
 - `.gitignore` que excluya `.env*`, `.data/`, `node_modules`, dist y artefactos de Playwright.
 - Repositorio local creado con `git init` y un primer commit que ya incluye el `.gitignore`, antes de escribir el primer archivo de código: ni `.env*` ni `.data/` entran nunca al historial. Ese commit se sube a un repositorio privado de GitHub en la rama `main`, y esa rama es la única que despliega: Railway y Cloudflare se conectan a ella.
 - `shared` con tipos base y `colors.ts`; solo tipos, esquemas y constantes puras, sin acceso a base de datos.
 - `backend` con `GET /health` que responde 200.
-- Aprovisionamiento de `dev`: rama Neon `dev`, servicios Railway `api`, `worker` y `vision`, prefijo R2 `dev/`, preview de Cloudflare, variables y conectividad (ver [`03-operacion.md`](03-operacion.md)).
+- Aprovisionamiento de `dev`: rama Neon `dev`, servicios Railway `api` (Node), `worker` (Node, consumidor de colas) y `vision` (Python + `uvicorn`), prefijo R2 `dev/`, preview de Cloudflare, variables y conectividad (ver [`03-operacion.md`](03-operacion.md)).
 - Cloudflare se crea a mano en esta fase: Worker que sirve los assets del build, `API_ORIGIN` al `api` de `dev` y regla de borde `Bypass` para `/api/*` con bypass por cookie. El ejemplo de configuración está en [`03-operacion.md`](03-operacion.md) §4.1.
 - Script de conectividad que comprueba salud de `api`, `vision` y `db` de `dev`.
 
 Aceptación:
 
 1. `npm install` en un clon limpio no requiere pasos manuales.
-2. `npm run typecheck` pasa con los cuatro paquetes tipados.
-3. `npm run dev` levanta API en 3000 y web en 4200; `GET /health` responde 200.
+2. `npm run typecheck` pasa en los tres paquetes TypeScript (`shared`, `backend`, `frontend`); `vision` queda fuera porque es Python y su verificación es `pytest`.
+3. `npm run dev` levanta API en 3000 y web en 4200; `GET /health` responde 200. `vision` arranca aparte con `npm run vision:dev` (`uvicorn` en 8000) y su `GET /health` responde 200.
 4. Existen los scripts `verify:fast`, `verify:full` y `verify:smoke`; `verify:fast` falla si typecheck falla.
 5. Ningún paquete importa un ORM ni un query builder; zod solo valida contratos.
 6. `dev` queda aprovisionado y el script de conectividad alcanza los tres servicios con salud 200.

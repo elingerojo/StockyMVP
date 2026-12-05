@@ -67,8 +67,10 @@ aparezca en la salida. `verify:full` falla rapido si falta `DATABASE_URL`. Con l
 
 ## 4. Railway
 
-Proyecto `outstanding-rebirth`, un solo entorno: `production`. Los nombres de
-servicio reales son los del workspace de npm, no `api`/`worker`:
+Proyecto `outstanding-rebirth`, un solo entorno: `production`. Los servicios se
+llaman `@stocky/backend` y `@stocky/vision`, no `api`/`worker`. El primero
+coincide con su workspace npm; el segundo es el servicio **Python** y solo
+comparte la forma del nombre, no es un paquete npm:
 
 | Servicio | Rol | Red privada |
 |---|---|---|

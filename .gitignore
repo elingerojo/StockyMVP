@@ -12,6 +12,12 @@ coverage/
 # angular build cache and local tool state
 .angular/
 
+# python (servicio vision)
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
 # playwright / test artifacts
 playwright-report/
 test-results/

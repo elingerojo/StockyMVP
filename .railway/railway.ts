@@ -89,6 +89,8 @@ export default defineRailway(() => {
       watchPatterns: ["/vision/**"],
     },
     deploy: {
+      // Comando real documentado en plans/03-operacion.md §4.
+      startCommand: "uvicorn app.main:app --host 0.0.0.0 --port $PORT",
       sleepApplication: true,
       restartPolicyType: "ON_FAILURE",
       restartPolicyMaxRetries: 10,

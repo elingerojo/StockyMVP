@@ -26,6 +26,8 @@
     "verify:fast": "npm run typecheck && npm run test",
     "verify:full": "tsx backend/src/scripts/verify-full.ts",
     "verify:smoke": "tsx backend/src/scripts/verify-smoke.ts",
+    "vision:dev": "cd vision && python -m uvicorn app.main:app --reload --port 8000",
+    "vision:test": "cd vision && python -m pytest -q",
     "iac:typecheck": "tsc --noEmit --strict --target ES2022 --module ESNext --moduleResolution Bundler --skipLibCheck .railway/railway.ts",
     "iac:plan": "node scripts/railway-iac.mjs plan",
     "iac:apply": "node scripts/railway-iac.mjs apply"
