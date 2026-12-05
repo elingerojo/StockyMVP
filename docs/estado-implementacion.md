@@ -20,6 +20,7 @@ existe en el repositorio** para no deducirlo de nuevo.
 | **F4** | **Completa (local, `fake`)** | `ObjectStorage` fake/live R2 con estanterías `tmp/` y `catalogo/`, `POST /fotos` con token opaco y EXIF eliminado, alta transaccional con `faltantes`, medoid de `skus.color_lab`, variante y promoción, catálogos operativos, `PATCH /skus/:id` de borrador y pantalla de alta por pasos |
 | **F5** | **Completa (local, `fake`)** | Libro de stock derivado (`POST /movimientos` idempotente y sin negativos), consulta paginada de SKU, ficha con stock/movimientos/historial, edición ligera con `sku_ediciones`/`producto_ediciones`, `archivar`/`reactivar`/`merge`, y pantallas de ficha y movimiento |
 | **F6** | **Completa (local y `dev`)** | Cola IndexedDB con captura, movimiento y foto de Bandeja; política pura en `shared`; backoff y reconciliación; Bandeja con tope `LOTE_MAX_ITEMS`, selección múltiple y descarte explícito; Service Worker del shell cacheado; e2e de Playwright en verde en local y contra `dev` (aceptación 7) |
+| **F6.5** | **Completa (local y `fake`)** | `POST /lotes` 202 idempotente, cola `lotes`/`lote_items` con `SKIP LOCKED` en Pg y espejo en memoria, procesador de capturas y de efectos D13, worker con lease/reintentos, SSE con `pg_notify` y respaldo `GET /lotes/:id`, Bandeja que envía por lote y cola de revisión angular |
 | **F7–F10** | Pendientes | Ver [`plans/02-fases.md`](../plans/02-fases.md) |
 
 ## F0 — Esqueleto y aprovisionamiento
@@ -454,6 +455,80 @@ La aceptación 7 queda **verificada contra `dev`**: Worker de Cloudflare, `api`
 en `711631b`, Neon `dev`, nivel `intermedio` y vision real respondiendo. El
 único insumo manual es `DATABASE_URL` de Neon `dev` en `.env`; el resto lo
 orquesta [`scripts/e2e-dev.mjs`](../scripts/e2e-dev.mjs).
+
+## F6.5 — Lotes, worker y SSE (cerrada en local)
+
+### Lo agregado
+
+- `shared`: `LOTE_ESTADOS`, `LoteCredencial`, `LOTE_ERROR_CODE_PATTERN`,
+  `loteItemReintenta`/`esLoteItemErrorCode`/`LOTE_ITEM_ERROR_CODES_REINTENTABLES`
+  (lista cerrada de D30) y los tipos `LoteApi`, `LoteItemApi`,
+  `LoteCreateResponse`, `LoteItemsResponse` y `LoteProgresoEvento`. Los payloads
+  se validan con `loteCapturaPayloadSchema` y `loteEfectoPayloadSchema`, un
+  discriminado por `payload.operacion` con las cinco operaciones de D13.
+- `backend/src/repos/lotes-pg.ts`: cola real sobre `lotes`/`lote_items`.
+  `create` es idempotente por `client_lote_id` (`ON CONFLICT DO NOTHING` y
+  devuelve el original, I19); `claimNext` usa `FOR UPDATE SKIP LOCKED`;
+  `completeItem`/`failItem`/`omitirItem` recalculan contadores y estado en la
+  misma transacción y publican con `pg_notify`; `releaseExpiredLeases` devuelve
+  a `PENDIENTE` con `intentos + 1`; `reintentar` solo toca códigos
+  reintentables; `cancelar` omite lo pendiente y deja `CANCELADO`.
+- `backend/src/repos/lotes-fake.ts`: espejo en memoria con la misma máquina de
+  estados para `verify:fast`; `backend/src/repos/lotes-events.ts` da el bus de
+  eventos (`MemoryLoteEvents` y `PgLoteEvents` con un `LISTEN` dedicado).
+- `backend/src/lotes/processor.ts`: procesa un ítem. En `capturas` reutiliza
+  `POST /capturas` (embedding, calidad, decisión v4) y escribe la fila con
+  `lote_item_id`; un replay del mismo `client_item_id` termina `OMITIDO`. En
+  `efectos` aplica `movimiento`, `alta_rapida` (siempre `BORRADOR`),
+  `promover`, `archivar` y `feedback`; `codigoDeFallo` traduce cualquier fallo a
+  la lista cerrada, con `BLOQUEO_TRANSITORIO` para lo no reconocido.
+- `backend/src/lotes/runner.ts`: consumidor con concurrencia 1–2, `paso()`,
+  `procesarPendientes()` y barrido periódico de leases. `worker.ts` valida el
+  par de modelos al arrancar y corre el runner; sin `DATABASE_URL` sigue
+  saliendo con 0.
+- `backend/src/routes/lotes.ts`: `POST /lotes` 202 con las guardas de encolado
+  (`NIVEL_INSUFICIENTE`, `OPERACION_NO_PERMITIDA`, `LOTE_NO_CONFIRMADO`,
+  `LOTE_DEMASIADO_GRANDE`, `client_item_id` repetido) resueltas antes de crear
+  filas; `GET /lotes`, `/lotes/:id`, `/lotes/:id/items`, `/lotes/:id/eventos`
+  (SSE con latido y evento inicial), `/reintentar` y `/cancelar`.
+- `backend/src/catalog/prepare.ts`: `prepareAnalyses` extraído del alta para
+  que el ítem `alta_rapida` analice y gradúe fotos con el mismo código.
+- Frontend: `api.ts` gana `crearLote`, `lote`, `loteItems` y `eventosLote`
+  (`EventSource` con cookie); la Bandeja sube cada foto con `POST /fotos` y
+  envía un solo `POST /lotes` con `client_lote_id` determinista; el progreso
+  llega por SSE y cae a `GET /lotes/:id` si el stream se corta; la foto se
+  libera con `OK`/`OMITIDO` y se conserva con `ERROR`. `revision.component.ts`
+  es la cola de revisión: confirmación explícita que genera el lote de efectos
+  con operaciones `feedback` y `lote_origen_id`.
+
+### Reglas que quedan fijas
+
+- El lote de capturas **no escribe efectos**: solo produce filas en `capturas`
+  con `lote_item_id`; movimientos, altas y estados solo los aplica un lote de
+  efectos confirmado (`confirmado_en` obligatorio).
+- `client_lote_id` es único global y repetirlo devuelve el original sin
+  fusionar contenido; `client_item_id` es único dentro de su lote.
+- El worker aplica con credencial de servicio, sin contexto de operador; el
+  `credencial` del lote solo registra procedencia.
+- Los códigos terminales (`SKU_NO_ACTIVO`, `STOCK_INSUFICIENTE`,
+  `FALTANTES_PENDIENTES`, `REFERENCIA_INEXISTENTE`, `IMAGEN_INVALIDA`) no se
+  reintentan aunque queden `intentos`; `OMITIDO` cubre cancelación y replay.
+
+### Resultado del gate
+
+- `npm run verify:fast`: **145 pruebas** (14 nuevas en
+  [`lotes.test.ts`](../backend/src/__tests__/lotes.test.ts)) y typecheck en los
+  tres workspaces.
+- `npm run e2e`: **2 passed, 1 skipped**; la Bandeja ahora ejercita
+  `POST /fotos` + un único `POST /lotes` y la liberación por ítem `OK`.
+- `ng build` valida las plantillas de `revision.component.ts` y de la Bandeja.
+- Novedad de entorno: `SSE_HEARTBEAT_MS`, `WORKER_POLL_MS`,
+  `WORKER_LEASE_SEG`, `WORKER_CONCURRENCY`, `WORKER_MAX_INTENTOS` y
+  `LOTE_RETENCION_DIAS` se leen de configuración; los ejemplos ya los declaran.
+
+> Frontera de fase: el worker real con `SKIP LOCKED` y el SSE con `pg_notify`
+> se ejercen en `verify:full`/`dev`; en local la misma máquina de estados corre
+> en memoria. La purga de lotes cerrados sigue en F7.
 
 ## Convenciones que las siguientes fases deben respetar
 
