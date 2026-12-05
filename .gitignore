@@ -9,6 +9,9 @@ node_modules/
 dist/
 coverage/
 
+# angular build cache and local tool state
+.angular/
+
 # playwright / test artifacts
 playwright-report/
 test-results/
