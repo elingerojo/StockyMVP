@@ -67,10 +67,19 @@ aparezca en la salida. `verify:full` falla rapido si falta `DATABASE_URL`. Con l
 
 ## 4. Railway
 
-Proyecto `outstanding-rebirth`, un solo entorno: `production`. Los servicios se
-llaman `@stocky/backend` y `@stocky/vision`, no `api`/`worker`. El primero
-coincide con su workspace npm; el segundo es el servicio **Python** y solo
-comparte la forma del nombre, no es un paquete npm:
+Proyecto `outstanding-rebirth`. Entorno activo: **`dev`**. Railway no permite
+renombrar un entorno (ni por CLI ni en el panel), asi que se creo con
+`railway environment new dev --duplicate production`, que copia servicios y
+variables.
+
+| Entorno | Estado | Dominio del API |
+|---|---|---|
+| `dev` | **activo**: Neon `dev`, R2 `dev/`, despliega al hacer push | `stockybackend-dev.up.railway.app` |
+| `production` | heredado de la PoC, mismo Neon `dev`, **a retirar** | `stockyapi-production.up.railway.app` |
+
+Los servicios se llaman `@stocky/backend` y `@stocky/vision`, no `api`/`worker`.
+El primero coincide con su workspace npm; el segundo es el servicio **Python** y
+solo comparte la forma del nombre, no es un paquete npm:
 
 | Servicio | Rol | Red privada |
 |---|---|---|
