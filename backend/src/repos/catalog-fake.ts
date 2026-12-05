@@ -154,6 +154,10 @@ export class FakeCatalogRepository implements CatalogRepository {
     return this.fotos.get(id) ?? null;
   }
 
+  async fotosExistentes(ids: readonly string[]): Promise<Set<string>> {
+    return new Set(ids.filter((id) => this.fotos.has(id)));
+  }
+
   async getCategoria(id: string): Promise<CategoriaRecord | null> {
     return [...this.categorias.values()].find((categoria) => categoria.id === id) ?? null;
   }

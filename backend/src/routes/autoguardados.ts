@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   autoguardadoCreateSchema,
   autoguardadoPatchSchema,
+  depurarFotoIds,
   type AutoguardadoApi,
 } from '@stocky/shared';
 import type { AppDeps } from '../deps';
@@ -9,11 +10,14 @@ import { apiError } from '../errors';
 import { requireSession } from '../auth/middleware';
 import type { AutoguardadoRecord } from '../repos/autoguardado';
 
-function toApi(record: AutoguardadoRecord): AutoguardadoApi {
+function toApi(
+  record: AutoguardadoRecord,
+  fotoIds: readonly string[] = record.foto_ids,
+): AutoguardadoApi {
   return {
     id: record.id,
     payload: record.payload,
-    foto_ids: record.foto_ids,
+    foto_ids: [...fotoIds],
     estado: record.estado,
     creado_en: record.creado_en.toISOString(),
     actualizado_en: record.actualizado_en.toISOString(),
@@ -39,7 +43,14 @@ export function autoguardadosRouter(deps: AppDeps): Router {
 
   router.get('/autoguardados', async (_req, res) => {
     const rows = await deps.autoguardado.list(20);
-    res.status(200).json({ autoguardados: rows.map(toApi) });
+    // D1: un `foto_id` que el barrido de retención ya borró no vuelve al
+    // formulario. Se filtra al leer, en una sola consulta, y la fila guardada
+    // conserva sus ids: reabrir el alta no se corrompe (I33, D7).
+    const pedidas = [...new Set(rows.flatMap((row) => row.foto_ids))];
+    const existentes = await deps.catalogRepo.fotosExistentes(pedidas);
+    res.status(200).json({
+      autoguardados: rows.map((row) => toApi(row, depurarFotoIds(row.foto_ids, existentes))),
+    });
   });
 
   router.post('/autoguardados', async (req, res) => {

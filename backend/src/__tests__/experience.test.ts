@@ -1,5 +1,6 @@
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
+import { autoguardadoNecesitaFotos } from '@stocky/shared';
 import { PHOTO, buildTestApp, elevate, enrol } from './helpers';
 
 const SKU_INEXISTENTE = '00000000-0000-4000-8000-000000000000';
@@ -281,5 +282,37 @@ describe('F8 — autoguardado del formulario de alta', () => {
 
     const vacia = await request(app).get('/api/v1/autoguardados').set('Cookie', cookie);
     expect(vacia.body.autoguardados).toHaveLength(0);
+  });
+
+  it('descarta al leer un foto_id que ya no existe (D1)', async () => {
+    const { app, store, autoguardado } = buildTestApp();
+    const cookie = await enrol(app, store);
+
+    const subida = await request(app)
+      .post('/api/v1/fotos')
+      .set('Cookie', cookie)
+      .attach('photo', PHOTO, { filename: 'pieza.png', contentType: 'image/png' });
+    expect(subida.status).toBe(201);
+    const fotoId = subida.body.foto_id as string;
+
+    const creado = await request(app)
+      .post('/api/v1/autoguardados')
+      .set('Cookie', cookie)
+      .send({ payload: { nombre: 'Base' }, foto_ids: [fotoId, SKU_INEXISTENTE] });
+    expect(creado.status).toBe(201);
+    // La escritura guarda lo que el formulario tenía: no se filtra al guardar.
+    expect(creado.body.autoguardado.foto_ids).toEqual([fotoId, SKU_INEXISTENTE]);
+
+    const lista = await request(app).get('/api/v1/autoguardados').set('Cookie', cookie);
+    expect(lista.status).toBe(200);
+    const [abierto] = lista.body.autoguardados;
+    expect(abierto.foto_ids).toEqual([fotoId]);
+    expect(
+      autoguardadoNecesitaFotos([fotoId, SKU_INEXISTENTE], new Set([fotoId])),
+    ).toBe(true);
+
+    // El filtro es de lectura: la fila conserva los ids originales.
+    const filas = await autoguardado.list(20);
+    expect(filas[0]?.foto_ids).toEqual([fotoId, SKU_INEXISTENTE]);
   });
 });

@@ -255,6 +255,16 @@ export class PgCatalogRepository implements CatalogRepository {
     return row ? mapFoto(row) : null;
   }
 
+  /** D1: una sola consulta para toda la lista de autoguardados. */
+  async fotosExistentes(ids: readonly string[]): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+    const result = await this.pool.query<{ id: string }>(
+      `SELECT id FROM fotos WHERE id = ANY($1::uuid[])`,
+      [ids],
+    );
+    return new Set(result.rows.map((row) => row.id));
+  }
+
   async getCategoria(id: string): Promise<CategoriaRecord | null> {
     const result = await this.pool.query<CategoriaDbRow>(
       `SELECT ${CATEGORIA_COLUMNS} FROM categorias WHERE id = $1`,

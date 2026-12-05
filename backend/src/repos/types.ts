@@ -381,6 +381,11 @@ export interface CatalogRepository {
 
   createFoto(input: CreateFotoInput): Promise<FotoRecord>;
   getFoto(id: string): Promise<FotoRecord | null>;
+  /**
+   * D1: ids de `fotos` que siguen existiendo. El autoguardado lo usa al leer para
+   * descartar un `foto_id` que el barrido de retención ya borró (I33).
+   */
+  fotosExistentes(ids: readonly string[]): Promise<Set<string>>;
 
   getCategoria(id: string): Promise<CategoriaRecord | null>;
   findOrCreateCategoria(nombre: string): Promise<CategoriaRecord>;
