@@ -41,12 +41,20 @@ async function get(origin: string, path: string): Promise<Answer> {
   }
 }
 
+/** Un 503 util dice algo (por ejemplo "sin pesos"): repetirlo no aporta nada. */
+function sinRespuesta(answer: Answer): boolean {
+  return answer.status === undefined || answer.status >= 500;
+}
+
 /** Reintenta porque vision puede estar dormido y tardar en despertar. */
-async function getWithRetry(origin: string, path: string): Promise<Answer> {
+async function getWithRetry(
+  origin: string,
+  path: string,
+  shouldRetry: (answer: Answer) => boolean = sinRespuesta,
+): Promise<Answer> {
   let answer = await get(origin, path);
   for (let attempt = 2; attempt <= ATTEMPTS; attempt += 1) {
-    const retryable = answer.status === undefined || answer.status >= 500;
-    if (!retryable) break;
+    if (!shouldRetry(answer)) break;
     console.log(`      intento ${attempt}/${ATTEMPTS} en ${RETRY_MS / 1000}s...`);
     await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
     answer = await get(origin, path);
@@ -81,7 +89,9 @@ async function main(): Promise<void> {
     db.error ? `sin respuesta (${db.error})` : `${db.status} estado=${String(db.body?.status ?? 'n/d')}`,
   );
 
-  const vision = await getWithRetry(origin, '/health/vision');
+  // Vision solo se reintenta si el enlace consta roto: un `not_ready` ya
+  // prueba lo que este script quiere saber.
+  const vision = await getWithRetry(origin, '/health/vision', (answer) => answer.body?.reachable !== true);
   const visionStatus = String(vision.body?.status ?? 'n/d');
   const visionOk = report(
     'vision (privada)',
