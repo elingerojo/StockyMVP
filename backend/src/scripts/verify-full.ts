@@ -283,6 +283,101 @@ async function checkConstraints(client: PoolClient, checks: Check[]): Promise<vo
 }
 
 /**
+ * F5: el libro de stock es derivado y la edición ligera deja auditoría.
+ *
+ * Corre dentro de la misma transacción que termina en `ROLLBACK`: comprueba
+ * que el signo incoherente se rechaza, que `stock_sku` suma el libro, que
+ * `client_movimiento_id` es idempotente por UNIQUE y que `sku_ediciones`
+ * acepta antes/después con `origen = manual`.
+ */
+async function checkLedger(client: PoolClient, checks: Check[]): Promise<void> {
+  const unidad = await firstRow(client, 'SELECT id FROM unidades ORDER BY codigo LIMIT 1');
+  const categoria = await firstRow(
+    client,
+    'SELECT id FROM categorias ORDER BY es_default DESC, slug LIMIT 1',
+  );
+  const unidadId = String(unidad?.id ?? '');
+  const categoriaId = String(categoria?.id ?? '');
+  if (!unidadId || !categoriaId) throw new Error('faltan seeds para checkLedger');
+
+  const suffix = randomUUID();
+  const producto = await firstRow(
+    client,
+    `INSERT INTO productos (nombre, categoria_id, estado_catalogo)
+     VALUES ($1, $2, 'BORRADOR') RETURNING id`,
+    [`verify-f5-${suffix}`, categoriaId],
+  );
+  const productoId = String(producto?.id ?? '');
+  if (!productoId) throw new Error('producto F5 de prueba sin id');
+
+  const sku = await firstRow(
+    client,
+    `INSERT INTO skus
+       (producto_id, codigo, atributos, color_hex, color_lab, unidad_id, precio, estado_catalogo)
+     VALUES ($1, $2, '{"color":"verify-f5"}'::jsonb, '#123456', '[50,0,0]'::vector, $3, 10, 'ACTIVO')
+     RETURNING id`,
+    [productoId, `F5-${suffix}`, unidadId],
+  );
+  const skuId = String(sku?.id ?? '');
+  if (!skuId) throw new Error('sku F5 de prueba sin id');
+
+  const signoIncoherente = await expectFailure(
+    client,
+    `INSERT INTO movimientos
+       (sku_id, tipo, cantidad, signo, unidad_id, client_movimiento_id)
+     VALUES ($1, 'entrada', 1, -1, $2, $3)`,
+    [skuId, unidadId, `mov-f5-bad-${suffix}`],
+  );
+  addCheck(
+    checks,
+    'movimiento signo coherente',
+    signoIncoherente,
+    signoIncoherente ? 'CHECK lo rechaza' : 'se acepto',
+  );
+
+  const clientMovimientoId = `mov-f5-${suffix}`;
+  await client.query(
+    `INSERT INTO movimientos
+       (sku_id, tipo, cantidad, signo, unidad_id, client_movimiento_id,
+        precio_unitario_momento, costo_unitario_momento)
+     VALUES ($1, 'entrada', 2, 1, $2, $3, 10, 4)`,
+    [skuId, unidadId, clientMovimientoId],
+  );
+  const stock = await firstRow(
+    client,
+    'SELECT stock FROM stock_sku WHERE sku_id = $1',
+    [skuId],
+  );
+  addCheck(checks, 'stock derivado en stock_sku', Number(stock?.stock) === 2, `stock=${stock?.stock}`);
+
+  const replay = await expectFailure(
+    client,
+    `INSERT INTO movimientos
+       (sku_id, tipo, cantidad, signo, unidad_id, client_movimiento_id)
+     VALUES ($1, 'entrada', 2, 1, $2, $3)`,
+    [skuId, unidadId, clientMovimientoId],
+  );
+  addCheck(
+    checks,
+    'movimiento idempotente',
+    replay,
+    replay ? 'UNIQUE rechaza el replay' : 'se duplico',
+  );
+
+  await client.query(
+    `INSERT INTO sku_ediciones (sku_id, campos, antes, despues, origen)
+     VALUES ($1, ARRAY['precio'], '{"precio":10}'::jsonb, '{"precio":20}'::jsonb, 'manual')`,
+    [skuId],
+  );
+  const edicion = await firstRow(
+    client,
+    `SELECT count(*)::int AS n FROM sku_ediciones WHERE sku_id = $1`,
+    [skuId],
+  );
+  addCheck(checks, 'sku_ediciones con origen', Number(edicion?.n) === 1, `filas=${edicion?.n}`);
+}
+
+/**
  * F3: el contrato de vision contra el servicio real de `dev`.
  *
  * - `VISION_MODE=fake`: no se ejerce el contrato ONNX y se declara; el gate
@@ -446,6 +541,7 @@ async function main(): Promise<void> {
       await client.query('BEGIN');
       await checkSchema(client, checks);
       await checkConstraints(client, checks);
+      await checkLedger(client, checks);
     } finally {
       // Nunca deja datos de prueba en `dev`.
       await client.query('ROLLBACK').catch(() => undefined);
@@ -468,7 +564,7 @@ async function main(): Promise<void> {
     return;
   }
   console.log(
-    'verify:full: linea base, contrato de F1 y contrato de vision de F3 verificados.',
+    'verify:full: linea base, contrato de F1, libro de stock de F5 y vision de F3 verificados.',
   );
 }
 

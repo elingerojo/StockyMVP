@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from "@a
 import { categoriaSugerida, type CapturaResponse, type CatalogWriteResult } from "@stocky/shared";
 import { StockyApi, mensajeDeError, type SesionActual } from "./api";
 import { AltaComponent } from "./alta.component";
+import { FichaComponent } from "./ficha.component";
 import { comprimirFoto, nuevoClientCapturaId } from "./foto";
 import { cuerpoDeEnrolar, leerTokenDeFragmento } from "./invitacion";
 import { ResultadoComponent } from "./resultado.component";
@@ -16,7 +17,7 @@ type ApiEstado = "sin-probar" | "ok" | "error";
 @Component({
   selector: "app-root",
   standalone: true,
-  imports: [ResultadoComponent, AltaComponent],
+  imports: [ResultadoComponent, AltaComponent, FichaComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <main class="mx-auto flex min-h-dvh w-full max-w-md flex-col gap-6 px-5 py-8">
@@ -93,6 +94,8 @@ type ApiEstado = "sin-probar" | "ok" | "error";
           (cerrar)="cerrarAlta()"
           (guardado)="altaGuardada($event)"
         />
+      } @else if (fichaSku(); as sku) {
+        <app-ficha [skuId]="sku" (cerrar)="cerrarFicha()" />
       } @else if (respuesta(); as captura) {
         <app-resultado
           [respuesta]="captura"
@@ -103,6 +106,7 @@ type ApiEstado = "sin-probar" | "ok" | "error";
           (derivar)="derivar()"
           (nueva)="nueva()"
           (alta)="abrirAlta($event)"
+          (ficha)="abrirFicha($event)"
         />
       } @else {
         <section class="flex flex-col gap-4">
@@ -172,6 +176,7 @@ export class AppComponent {
   protected readonly respuesta = signal<CapturaResponse | null>(null);
   protected readonly altaAbierta = signal(false);
   protected readonly altaProductoId = signal<string | null>(null);
+  protected readonly fichaSku = signal<string | null>(null);
   private altaGuardadaPendiente = false;
 
   /** Idempotencia del `POST /capturas`: se fija al elegir la foto. */
@@ -334,6 +339,15 @@ export class AppComponent {
       this.nueva();
       this.aviso.set("Alta guardada. Puedes capturar la siguiente pieza.");
     }
+  }
+
+  /** Abre la ficha de la variante desde el resultado (F5). */
+  protected abrirFicha(evento: { skuId: string }): void {
+    this.fichaSku.set(evento.skuId);
+  }
+
+  protected cerrarFicha(): void {
+    this.fichaSku.set(null);
   }
 
   /** Repite la búsqueda con la captura persistida: no se sube la foto otra vez. */

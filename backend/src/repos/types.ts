@@ -1,13 +1,25 @@
 import type {
+  ArchivarProductoResponse,
+  ArchivarSkuResponse,
   CandidatoNivel,
   CatalogWriteResult,
   Decision,
   EstadoCatalogo,
+  EstadoCicloVida,
   FaltanteKey,
   FeedbackResultado,
+  MergeProductosResponse,
   Metricas,
   Motivo,
+  ProductoDetalleResponse,
   Salida,
+  SkuDetalle,
+  SkuEdicionItem,
+  SkuEstadoCambio,
+  SkuFichaResponse,
+  SkuFotoItem,
+  SkuListItem,
+  SkuUbicacionItem,
 } from '@stocky/shared';
 
 /** A raw neighbour per level, before scoring. shapeSim is cosine similarity. */
@@ -90,8 +102,12 @@ export interface MovementResult {
 export interface InventoryRepository {
   getSku(id: string): Promise<SkuRecord | null>;
   stockOf(skuId: string): Promise<number>;
+  /** Stock de varios SKU en una sola lectura (lista de `GET /skus`). */
+  stockOfMany(skuIds: readonly string[]): Promise<Map<string, number>>;
   findMovementByClientId(clientMovimientoId: string): Promise<MovementRow | null>;
   registerMovement(input: MovementInput): Promise<MovementResult>;
+  /** Últimos movimientos de un SKU, en orden descendente (ficha F5). */
+  listMovements(skuId: string, limit: number): Promise<MovementRow[]>;
 }
 
 export interface CaptureRecord {
@@ -169,6 +185,8 @@ export interface CaptureRepository {
     parametros_version: number;
   }): Promise<DrilldownRecord>;
   listPendientes(): Promise<CaptureRecord[]>;
+  /** Capturas recientes de un SKU para la ficha (F5). */
+  listBySku(skuId: string, limit: number): Promise<CaptureRecord[]>;
 }
 
 // ---------------------------------------------------------------------------
@@ -294,6 +312,30 @@ export interface PatchSkuRepoInput {
   analyses?: ReferenceAnalysis[];
 }
 
+export interface SkuListFilters {
+  q?: string | null;
+  categoriaId?: string | null;
+  productoId?: string | null;
+  estadoCatalogo?: EstadoCatalogo | null;
+  estadoCicloVida?: EstadoCicloVida | null;
+  limit: number;
+  offset: number;
+}
+
+/** El stock no vive aquí: la ruta lo completa con `stockOfMany` (vista `stock_sku`). */
+export type SkuListRow = Omit<SkuListItem, 'stock'>;
+
+export interface SkuListResult {
+  items: SkuListRow[];
+  total: number;
+}
+
+export interface PatchProductoRepoInput {
+  nombre?: string;
+  descripcion?: string | null;
+  categoriaId?: string | null;
+}
+
 export interface SkuWriteResult {
   sku_id: string;
   estado_catalogo: EstadoCatalogo;
@@ -339,4 +381,33 @@ export interface CatalogRepository {
   promoteSku(skuId: string): Promise<CatalogWriteResult>;
   /** Faltantes que impedirían promover; usado por el alta y por la promoción. */
   faltantesOf(skuId: string): Promise<CatalogWriteResult['faltantes']>;
+
+  // F5 — consulta, edición ligera y ciclo de catálogo.
+  listSkus(filters: SkuListFilters): Promise<SkuListResult>;
+  getSkuFicha(skuId: string): Promise<Omit<SkuFichaResponse, 'stock' | 'capturas'> | null>;
+  listProductos(): Promise<ProductoDetailList>;
+  getProductoDetalle(productoId: string): Promise<ProductoDetalleResponse | null>;
+  patchProducto(productoId: string, input: PatchProductoRepoInput): Promise<ProductoDetalleResponse['producto']>;
+  archiveSku(skuId: string): Promise<ArchivarSkuResponse>;
+  archiveProducto(productoId: string): Promise<ArchivarProductoResponse>;
+  reactivarProducto(productoId: string): Promise<ProductoDetalleResponse['producto']>;
+  mergeProductos(
+    productoId: string,
+    fusionarIds: readonly string[],
+  ): Promise<MergeProductosResponse>;
 }
+
+/** Lista de modelos con su estado; `GET /productos` (elevada). */
+export interface ProductoDetailList {
+  items: ProductoDetalleResponse['producto'][];
+  total: number;
+}
+
+/** Reexports para que los repositorios no dependan de `shared` en cada archivo. */
+export type {
+  SkuDetalle,
+  SkuEdicionItem,
+  SkuEstadoCambio,
+  SkuFotoItem,
+  SkuUbicacionItem,
+};

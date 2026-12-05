@@ -295,6 +295,15 @@ import {
         >
           Dejar pendiente de triage
         </button>
+        @if (skuSeleccionado(); as sku) {
+          <button
+            type="button"
+            (click)="ficha.emit({ skuId: sku.id })"
+            class="self-start text-xs text-emerald-400 underline-offset-2 hover:text-emerald-300 hover:underline"
+          >
+            Ver ficha y stock
+          </button>
+        }
         <button
           type="button"
           (click)="nueva.emit()"
@@ -317,6 +326,8 @@ export class ResultadoComponent {
   readonly nueva = output<void>();
   /** Abre el formulario de alta; `productoId` lo convierte en variante. */
   readonly alta = output<{ productoId: string | null }>();
+  /** Abre la ficha de la variante confirmada (F5). */
+  readonly ficha = output<{ skuId: string }>();
 
   protected readonly ui = computed(() => uiDeSalida(this.respuesta().salida));
   protected readonly motivo = computed(() => textoDeMotivo(this.respuesta().motivo));

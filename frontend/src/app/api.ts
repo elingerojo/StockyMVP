@@ -3,11 +3,16 @@ import { inject, Injectable } from "@angular/core";
 import { firstValueFrom } from "rxjs";
 import type {
   ApiErrorCode,
+  ArchivarSkuResponse,
   CapturaResponse,
   CatalogWriteResult,
   EnrolarInput,
   FeedbackResultado,
   FotoUploadResponse,
+  MovimientoResponse,
+  ProductoDetalleResponse,
+  SkuFichaResponse,
+  SkuListResponse,
 } from "@stocky/shared";
 
 /** Contrato de `POST /capturas` (multipart) desde el cliente. */
@@ -29,6 +34,23 @@ export interface SesionActual {
   etiqueta: string;
   elevada_hasta: string | null;
   expira_en: string;
+}
+
+/** Verbo del libro de stock (F5). `ajuste` lleva su propio signo. */
+export interface MovimientoInput {
+  sku_id: string;
+  tipo: "entrada" | "venta" | "merma" | "devolucion" | "ajuste";
+  cantidad: number;
+  client_movimiento_id: string;
+  nota?: string;
+  signo?: -1 | 1;
+}
+
+/** Edición ligera del SKU (F5); los vectores y `codigo` no se editan. */
+export interface SkuEdicionInput {
+  precio?: number;
+  costo_referencia?: number;
+  color_hex?: string;
 }
 
 /** Datos del formulario de alta; `productoId` convierte el envío en variante. */
@@ -146,6 +168,53 @@ export class StockyApi {
     const form = new FormData();
     form.append("photo", photo, "alta.jpg");
     return firstValueFrom(this.http.post<FotoUploadResponse>("/api/v1/fotos", form));
+  }
+
+  /** `POST /movimientos`: idempotente por `client_movimiento_id` (F5). */
+  async registrarMovimiento(input: MovimientoInput): Promise<MovimientoResponse> {
+    return firstValueFrom(
+      this.http.post<MovimientoResponse>("/api/v1/movimientos", input),
+    );
+  }
+
+  /** Ficha con stock derivado, movimientos e historial (F5). */
+  async fichaSku(skuId: string): Promise<SkuFichaResponse> {
+    return firstValueFrom(this.http.get<SkuFichaResponse>(`/api/v1/skus/${skuId}`));
+  }
+
+  async listarSkus(query: { q?: string; estado_catalogo?: string }): Promise<SkuListResponse> {
+    const params = new URLSearchParams();
+    if (query.q) params.set("q", query.q);
+    if (query.estado_catalogo) params.set("estado_catalogo", query.estado_catalogo);
+    const suffix = params.toString();
+    return firstValueFrom(
+      this.http.get<SkuListResponse>(`/api/v1/skus${suffix ? `?${suffix}` : ""}`),
+    );
+  }
+
+  async producto(productoId: string): Promise<ProductoDetalleResponse> {
+    return firstValueFrom(
+      this.http.get<ProductoDetalleResponse>(`/api/v1/productos/${productoId}`),
+    );
+  }
+
+  /** Edición ligera elevada; el servidor responde `IDENTITY_IMMUTABLE` si no aplica. */
+  async editarSku(
+    skuId: string,
+    input: SkuEdicionInput,
+  ): Promise<{ sku_id: string; estado_catalogo: string; faltantes: string[] }> {
+    return firstValueFrom(
+      this.http.patch<{ sku_id: string; estado_catalogo: string; faltantes: string[] }>(
+        `/api/v1/skus/${skuId}`,
+        input,
+      ),
+    );
+  }
+
+  async archivarSku(skuId: string): Promise<ArchivarSkuResponse> {
+    return firstValueFrom(
+      this.http.post<ArchivarSkuResponse>(`/api/v1/skus/${skuId}/archivar`, {}),
+    );
   }
 
   /** `POST /productos` y `POST /productos/:id/skus` devuelven `faltantes`. */

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import {
+  ESTADO_CATALOGO,
+  ESTADO_CICLO_VIDA,
   FEEDBACK_RESULTADOS,
   LOTE_TIPOS,
   NIVELES_EXPERIENCIA,
@@ -121,6 +123,40 @@ export const skuPatchSchema = z
   })
   .passthrough();
 export type SkuPatchInput = z.infer<typeof skuPatchSchema>;
+
+/**
+ * Edición del modelo (F5): solo nombre, descripción y categoría. `categoria_id`
+ * admite `null` para volver a la categoría por-definir.
+ */
+export const productoPatchSchema = z
+  .object({
+    nombre: z.string().min(1).max(200).optional(),
+    descripcion: z.string().max(2000).nullable().optional(),
+    categoria_id: uuidSchema.nullable().optional(),
+  })
+  .passthrough();
+export type ProductoPatchInput = z.infer<typeof productoPatchSchema>;
+
+/**
+ * Merge (F5): `:id` es el padre que sobrevive; `fusionar_ids` son los padres
+ * que se absorben. Sus SKU y referencias de nivel modelo se reasignan.
+ */
+export const productoMergeSchema = z.object({
+  fusionar_ids: z.array(uuidSchema).min(1).max(50),
+});
+export type ProductoMergeInput = z.infer<typeof productoMergeSchema>;
+
+/** Consulta paginada de `GET /skus` (F5). */
+export const skuListQuerySchema = z.object({
+  q: z.string().max(120).optional(),
+  categoria_id: uuidSchema.optional(),
+  producto_id: uuidSchema.optional(),
+  estado_catalogo: z.enum(ESTADO_CATALOGO).optional(),
+  estado_ciclo_vida: z.enum(ESTADO_CICLO_VIDA).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+export type SkuListQuery = z.infer<typeof skuListQuerySchema>;
 
 export const movimientoCreateSchema = z.object({
   sku_id: uuidSchema,

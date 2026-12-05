@@ -50,9 +50,9 @@ export interface TestContext {
 export function buildTestApp(overrides: Record<string, string> = {}): TestContext {
   const config = testConfig(overrides);
   const candidate = new FakeCandidateRepository();
-  const inventory = new FakeInventoryRepository();
   const captures = new MemoryCaptureRepository();
   const catalog = new FakeCatalogRepository();
+  const inventory = new FakeInventoryRepository(async (id) => catalog.getSkuDetail(id));
   const storage = new FakeObjectStorage();
   const store = new MemorySessionStore();
   const experience = new ExperienceService('principiante');

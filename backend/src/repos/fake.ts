@@ -169,18 +169,51 @@ export class FakeInventoryRepository implements InventoryRepository {
   private readonly skus = new Map<string, SkuRecord>();
   private readonly movements: MovementRow[] = [];
 
+  /**
+   * El entorno delgado separa catálogo e inventario; cuando no hay Postgres
+   * compartido, el inventario consulta el catálogo para conocer el SKU.
+   */
+  constructor(private readonly lookup?: (id: string) => Promise<SkuRecord | null>) {}
+
   seedSku(record: SkuRecord): void {
     this.skus.set(record.id, record);
   }
 
+  private async resolveSku(id: string): Promise<SkuRecord | null> {
+    const local = this.skus.get(id);
+    if (local) return local;
+    if (!this.lookup) return null;
+    return this.lookup(id);
+  }
+
   async getSku(id: string): Promise<SkuRecord | null> {
-    return this.skus.get(id) ?? null;
+    return this.resolveSku(id);
   }
 
   async stockOf(skuId: string): Promise<number> {
     return this.movements
       .filter((movement) => movement.sku_id === skuId)
       .reduce((total, movement) => total + movement.cantidad * movement.signo, 0);
+  }
+
+  async stockOfMany(skuIds: readonly string[]): Promise<Map<string, number>> {
+    const out = new Map<string, number>();
+    for (const id of skuIds) out.set(id, 0);
+    for (const movement of this.movements) {
+      if (!out.has(movement.sku_id)) continue;
+      out.set(
+        movement.sku_id,
+        (out.get(movement.sku_id) ?? 0) + movement.cantidad * movement.signo,
+      );
+    }
+    return out;
+  }
+
+  async listMovements(skuId: string, limit: number): Promise<MovementRow[]> {
+    return this.movements
+      .filter((movement) => movement.sku_id === skuId)
+      .sort((a, b) => b.creado_en.getTime() - a.creado_en.getTime())
+      .slice(0, limit);
   }
 
   async findMovementByClientId(clientMovimientoId: string): Promise<MovementRow | null> {
@@ -195,7 +228,7 @@ export class FakeInventoryRepository implements InventoryRepository {
       return { movement: existing, stock: await this.stockOf(existing.sku_id) };
     }
 
-    const sku = this.skus.get(input.sku_id);
+    const sku = await this.resolveSku(input.sku_id);
     if (!sku) throw apiError('REFERENCIA_INEXISTENTE');
     if (sku.estado_catalogo !== 'ACTIVO') throw apiError('SKU_NO_ACTIVO');
 
@@ -296,6 +329,14 @@ export class MemoryCaptureRepository implements CaptureRepository {
     };
     this.drilldowns.push(record);
     return record;
+  }
+
+  /**
+   * `capturas.sku_id` se llena al confirmar la identidad; hasta F7 ninguna
+   * captura de este entorno delgado lo tiene, así que la ficha muestra vacío.
+   */
+  async listBySku(_skuId: string, _limit: number): Promise<CaptureRecord[]> {
+    return [];
   }
 
   async listPendientes(): Promise<CaptureRecord[]> {

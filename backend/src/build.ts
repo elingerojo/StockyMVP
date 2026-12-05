@@ -52,14 +52,15 @@ export function buildDeps(config: AppConfig): BuiltApp {
     };
   }
 
+  const fakeCatalog = new FakeCatalogRepository();
   return {
     deps: {
       config,
       db: null,
       candidateRepo: new FakeCandidateRepository(),
       captureRepo: new MemoryCaptureRepository(),
-      inventoryRepo: new FakeInventoryRepository(),
-      catalogRepo: new FakeCatalogRepository(),
+      inventoryRepo: new FakeInventoryRepository(async (id) => fakeCatalog.getSkuDetail(id)),
+      catalogRepo: fakeCatalog,
       storage,
       sessionStore: new MemorySessionStore(),
       vision,

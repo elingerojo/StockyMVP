@@ -18,7 +18,8 @@ existe en el repositorio** para no deducirlo de nuevo.
 | **F2** | **Completa (local, `fake`)** | Visión `fake` determinista, motor de decisión v4, `POST /capturas`, drilldown, feedback, `GET /capturas`, `POST /fotos` y `GET /files/:token` fake; pantalla de resultado conmutada por `salida` en la PWA y tabla de presentación compartida con su test |
 | **F3** | **Completa y verificada en `dev`** | Visión real `onnx` desplegada (`b560881`, Python 3.12.16), `/ready` y `/health/model-pair` en 200, captura live 201 `ALTA_MANUAL`/`cold_start` con `latencia_ms.vision=7837`, `verify:full` y `verify:connectivity` en verde |
 | **F4** | **Completa (local, `fake`)** | `ObjectStorage` fake/live R2 con estanterías `tmp/` y `catalogo/`, `POST /fotos` con token opaco y EXIF eliminado, alta transaccional con `faltantes`, medoid de `skus.color_lab`, variante y promoción, catálogos operativos, `PATCH /skus/:id` de borrador y pantalla de alta por pasos |
-| **F5–F10** | Pendientes | Ver [`plans/02-fases.md`](../plans/02-fases.md) |
+| **F5** | **Completa (local, `fake`)** | Libro de stock derivado (`POST /movimientos` idempotente y sin negativos), consulta paginada de SKU, ficha con stock/movimientos/historial, edición ligera con `sku_ediciones`/`producto_ediciones`, `archivar`/`reactivar`/`merge`, y pantallas de ficha y movimiento |
+| **F6–F10** | Pendientes | Ver [`plans/02-fases.md`](../plans/02-fases.md) |
 
 ## F0 — Esqueleto y aprovisionamiento
 
@@ -291,6 +292,65 @@ verify:full: linea base y contrato de F1 verificados (transaccion revertida).
 workspaces. `verify:full` agrega dos comprobaciones de F4: el `CHECK` que
 rechaza una foto `permanente` bajo `tmp/` y, con `R2_MODE=live`, una escritura
 real bajo `dev/` con copia y borrado.
+
+## F5 — Libro de stock, consulta y edición ligera (cerrada en local)
+
+### Lo agregado
+
+- `backend/src/routes/stock.ts`: `POST /movimientos` con `client_movimiento_id`
+  idempotente (`201` la primera vez, `200` el replay) y `stock` derivado. Un
+  SKU `BORRADOR` o `ARCHIVADO` responde `409 SKU_NO_ACTIVO`; una salida que
+  dejaría stock negativo responde `409 STOCK_INSUFICIENTE` sin escribir fila.
+  El movimiento guarda `precio_unitario_momento` y `costo_unitario_momento`.
+- `backend/src/routes/productos.ts`: `GET /skus` paginado y filtrable (`q`,
+  `categoria_id`, `producto_id`, `estado_catalogo`, `estado_ciclo_vida`),
+  `GET /skus/:id` con stock, movimientos, historial y capturas recientes,
+  `GET /productos`, `GET /productos/:id`, `PATCH /productos/:id`,
+  `POST /productos/:id/{merge,archivar,reactivar}` y
+  `POST /skus/:id/archivar`. El stock siempre se completa desde
+  `inventoryRepo` (vista `stock_sku`), nunca desde una columna cacheada.
+- `backend/src/repos/{catalog-pg,catalog-fake}.ts`: `listSkus`,
+  `getSkuFicha`, `patchProducto`, `archiveSku`, `archiveProducto`,
+  `reactivarProducto` y `mergeProductos`. `patchSku` ahora escribe
+  `sku_ediciones` (campos, antes, después, `origen = manual`) en la misma
+  transacción; `patchProducto` escribe `producto_ediciones`. Archivar y
+  reactivar dejan `sku_estado_historial` y `producto_ediciones`. El merge
+  reasigna SKU y referencias de nivel modelo, y borra los padres vacíos.
+- `backend/src/repos/pg.ts` y `repos/fake.ts`: `stockOfMany`, `listMovements`
+  y `listBySku`. El entorno delgado inyecta el catálogo en el inventario para
+  que el stock derivado funcione sin Postgres compartido.
+- `shared/src/types.ts` y `schemas.ts`: contratos de `MovimientoResponse`,
+  `SkuListItem`, `SkuFichaResponse`, `ProductoDetalleResponse`,
+  `productoPatchSchema`, `productoMergeSchema` y `skuListQuerySchema`.
+- Frontend: `frontend/src/app/ficha.component.ts` (stock, datos, edición
+  ligera, historial) y `movimiento.component.ts` (verbos explícitos con
+  `client_movimiento_id` por envío), abiertos desde el resultado con
+  `Ver ficha y stock`. `api.ts` expone `registrarMovimiento`, `fichaSku`,
+  `listarSkus`, `producto`, `editarSku` y `archivarSku`.
+- `verify:full` agrega `checkLedger` dentro de la transacción revertida:
+  rechazo del signo incoherente, stock derivado en `stock_sku`, UNIQUE del
+  `client_movimiento_id` y fila de `sku_ediciones` con su origen.
+
+### Reglas que quedan fijas
+
+- El stock nunca se almacena: es la suma de `movimientos` y se lee de
+  `stock_sku`. La concurrencia bloquea la fila del SKU; el replay por
+  `client_movimiento_id` no duplica.
+- `PATCH /skus/:id` es elevado y solo toca `precio`, `costo_referencia`,
+  `atributos`, `unidad_id` (con stock 0) y `color_hex`. `codigo`,
+  `producto_id`, `foto_ids` en `ACTIVO` y los vectores responden
+  `422 IDENTITY_IMMUTABLE`; un `BORRADOR` sí añade imágenes.
+- Archivar un producto arrastra en la misma transacción sus SKU `ACTIVO`;
+  reactivar el padre no reactiva variantes y un `BORRADOR` se promueve, no se
+  reactiva. La variante archivada se reusa promoviéndola (`codigo` es UNIQUE).
+- `merge` conserva las referencias de nivel SKU (viajan con el SKU), reasigna
+  las de nivel modelo y elimina solo padres sin SKU ni referencias.
+
+### Resultado del gate
+
+`npm run verify:fast` queda en **116 pruebas** y typecheck en los tres
+workspaces. `verify:full` incorpora `checkLedger`; su ejecución contra Neon
+`dev` queda pendiente de credenciales en el entorno de esta sesión.
 
 ## Convenciones que las siguientes fases deben respetar
 

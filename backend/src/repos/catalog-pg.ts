@@ -1,5 +1,18 @@
 import type { Pool, PoolClient } from 'pg';
-import { computeFaltantes, type CatalogWriteResult, type FaltanteKey } from '@stocky/shared';
+import {
+  computeFaltantes,
+  type ArchivarProductoResponse,
+  type ArchivarSkuResponse,
+  type CatalogWriteResult,
+  type EstadoCatalogo,
+  type EstadoCicloVida,
+  type FaltanteKey,
+  type MergeProductosResponse,
+  type ProductoDetalleResponse,
+  type SkuEdicionItem,
+  type SkuEstadoCambio,
+  type SkuFichaResponse,
+} from '@stocky/shared';
 import { apiError } from '../errors';
 import { labToVectorText, medoidColor } from '../catalog/medoid';
 import type {
@@ -10,10 +23,15 @@ import type {
   CreateProductoRepoInput,
   FotoRecord,
   NewSkuInput,
+  PatchProductoRepoInput,
   PatchSkuRepoInput,
+  ProductoDetailList,
   ProductoRecord,
   ReferenceAnalysis,
   SkuDetailRecord,
+  SkuListFilters,
+  SkuListResult,
+  SkuListRow,
   SkuWriteResult,
   UbicacionRecord,
   UnidadRecord,
@@ -103,6 +121,56 @@ interface UbicacionDbRow {
 }
 
 const UBICACION_COLUMNS = 'id, codigo, nombre, pasillo, estante, zona, activo';
+
+interface SkuListDbRow {
+  id: string;
+  producto_id: string;
+  codigo: string | null;
+  nombre_producto: string;
+  categoria_id: string | null;
+  atributos: Record<string, unknown>;
+  estado_catalogo: EstadoCatalogo;
+  estado_ciclo_vida: EstadoCicloVida;
+  precio: string | number | null;
+  color_hex: string | null;
+  creado_en: Date;
+}
+
+function mapSkuListRow(row: SkuListDbRow): SkuListRow {
+  return {
+    id: row.id,
+    producto_id: row.producto_id,
+    codigo: row.codigo,
+    nombre_producto: row.nombre_producto,
+    categoria_id: row.categoria_id,
+    atributos: row.atributos,
+    estado_catalogo: row.estado_catalogo,
+    estado_ciclo_vida: row.estado_ciclo_vida,
+    precio: toNumberOrNull(row.precio),
+    color_hex: row.color_hex,
+    creado_en: row.creado_en.toISOString(),
+  };
+}
+
+interface ProductoDbRow {
+  id: string;
+  nombre: string;
+  descripcion: string | null;
+  categoria_id: string | null;
+  estado_catalogo: EstadoCatalogo;
+  creado_en: Date;
+}
+
+function mapProducto(row: ProductoDbRow): ProductoDetalleResponse['producto'] {
+  return {
+    id: row.id,
+    nombre: row.nombre,
+    descripcion: row.descripcion,
+    categoria_id: row.categoria_id,
+    estado_catalogo: row.estado_catalogo,
+    creado_en: row.creado_en.toISOString(),
+  };
+}
 
 interface SkuDetailDbRow {
   id: string;
@@ -647,8 +715,17 @@ export class PgCatalogRepository implements CatalogRepository {
       const current = await client.query<{
         estado_catalogo: SkuDetailRecord['estado_catalogo'];
         producto_estado: ProductoRecord['estado_catalogo'];
+        precio: string | number | null;
+        costo_referencia: string | number | null;
+        atributos: Record<string, unknown>;
+        unidad_id: string;
+        color_hex: string | null;
+        fotos: number;
       }>(
-        `SELECT s.estado_catalogo, p.estado_catalogo AS producto_estado
+        `SELECT s.estado_catalogo, p.estado_catalogo AS producto_estado, s.precio,
+                s.costo_referencia, s.atributos, s.unidad_id, s.color_hex,
+                (SELECT count(*)::int FROM referencias_visuales r
+                  WHERE r.sku_id = s.id AND r.activo) AS fotos
            FROM skus s JOIN productos p ON p.id = s.producto_id
           WHERE s.id = $1 FOR UPDATE OF s`,
         [skuId],
@@ -656,6 +733,11 @@ export class PgCatalogRepository implements CatalogRepository {
       const row = current.rows[0];
       if (!row) throw apiError('REFERENCIA_INEXISTENTE');
       if (row.producto_estado === 'ARCHIVADO') throw apiError('PRODUCTO_ARCHIVADO');
+
+      const antes: Record<string, unknown> = {};
+      const despues: Record<string, unknown> = {};
+      const campos: string[] = [];
+
       if (input.analyses && input.analyses.length > 0) {
         if (row.estado_catalogo !== 'BORRADOR') {
           throw apiError('IDENTITY_IMMUTABLE', 'un SKU ACTIVO no cambia su identidad');
@@ -663,23 +745,51 @@ export class PgCatalogRepository implements CatalogRepository {
         const modeloId = await this.activeModelIdWith(client);
         await this.writeReferences(client, modeloId, skuId, input.analyses);
         await this.recomputeMedoid(client, skuId);
+        campos.push('fotos');
+        antes.fotos = Number(row.fotos);
+        despues.fotos = Number(row.fotos) + input.analyses.length;
       }
 
       const sets: string[] = [];
       const values: unknown[] = [skuId];
-      const push = (column: string, value: unknown): void => {
+      const push = (column: string, value: unknown, field: string, previous: unknown): void => {
         values.push(value);
         sets.push(`${column} = $${values.length}`);
+        campos.push(field);
+        antes[field] = previous;
+        despues[field] = value;
       };
-      if (input.precio !== undefined) push('precio', input.precio);
-      if (input.costoReferencia !== undefined) push('costo_referencia', input.costoReferencia);
-      if (input.atributos !== undefined) push('atributos', JSON.stringify(input.atributos));
-      if (input.unidadId !== undefined) push('unidad_id', input.unidadId);
-      if (input.colorHex !== undefined) push('color_hex', input.colorHex);
+      if (input.precio !== undefined) {
+        push('precio', input.precio, 'precio', toNumberOrNull(row.precio));
+      }
+      if (input.costoReferencia !== undefined) {
+        push(
+          'costo_referencia',
+          input.costoReferencia,
+          'costo_referencia',
+          toNumberOrNull(row.costo_referencia),
+        );
+      }
+      if (input.atributos !== undefined) {
+        push('atributos', JSON.stringify(input.atributos), 'atributos', row.atributos);
+      }
+      if (input.unidadId !== undefined) {
+        push('unidad_id', input.unidadId, 'unidad_id', row.unidad_id);
+      }
+      if (input.colorHex !== undefined) {
+        push('color_hex', input.colorHex, 'color_hex', row.color_hex);
+      }
       if (sets.length > 0) {
         await client.query(
           `UPDATE skus SET ${sets.join(', ')}, actualizado_en = now() WHERE id = $1`,
           values,
+        );
+      }
+      if (campos.length > 0) {
+        await client.query(
+          `INSERT INTO sku_ediciones (sku_id, campos, antes, despues, origen)
+           VALUES ($1, $2, $3::jsonb, $4::jsonb, 'manual')`,
+          [skuId, campos, JSON.stringify(antes), JSON.stringify(despues)],
         );
       }
 
@@ -696,5 +806,426 @@ export class PgCatalogRepository implements CatalogRepository {
       }
       return this.promoteInTx(client, skuId);
     });
+  }
+
+  // -------------------------------------------------------------------------
+  // F5 — consulta, edición ligera y ciclo de catálogo
+  // -------------------------------------------------------------------------
+
+  async listSkus(filters: SkuListFilters): Promise<SkuListResult> {
+    const values: unknown[] = [];
+    const where: string[] = [];
+    if (filters.q) {
+      values.push(`%${filters.q}%`);
+      where.push(
+        `(s.codigo ILIKE $${values.length} OR p.nombre ILIKE $${values.length}
+          OR s.atributos::text ILIKE $${values.length})`,
+      );
+    }
+    if (filters.categoriaId) {
+      values.push(filters.categoriaId);
+      where.push(`p.categoria_id = $${values.length}::uuid`);
+    }
+    if (filters.productoId) {
+      values.push(filters.productoId);
+      where.push(`s.producto_id = $${values.length}::uuid`);
+    }
+    if (filters.estadoCatalogo) {
+      values.push(filters.estadoCatalogo);
+      where.push(`s.estado_catalogo = $${values.length}`);
+    }
+    if (filters.estadoCicloVida) {
+      values.push(filters.estadoCicloVida);
+      where.push(`s.estado_ciclo_vida = $${values.length}`);
+    }
+    const clause = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
+
+    const totalResult = await this.pool.query<{ total: string | number }>(
+      `SELECT count(*)::int AS total
+         FROM skus s JOIN productos p ON p.id = s.producto_id
+         ${clause}`,
+      values,
+    );
+
+    const limitIndex = values.length + 1;
+    const offsetIndex = values.length + 2;
+    const result = await this.pool.query<SkuListDbRow>(
+      `SELECT s.id, s.producto_id, s.codigo, s.atributos, s.estado_catalogo,
+              s.estado_ciclo_vida, s.precio, s.color_hex, s.creado_en,
+              p.nombre AS nombre_producto, p.categoria_id
+         FROM skus s JOIN productos p ON p.id = s.producto_id
+         ${clause}
+        ORDER BY s.creado_en DESC, s.id
+        LIMIT $${limitIndex} OFFSET $${offsetIndex}`,
+      [...values, filters.limit, filters.offset],
+    );
+
+    return {
+      items: result.rows.map(mapSkuListRow),
+      total: Number(totalResult.rows[0]?.total ?? 0),
+    };
+  }
+
+  async getSkuFicha(
+    skuId: string,
+  ): Promise<Omit<SkuFichaResponse, 'stock' | 'capturas'> | null> {
+    const skuResult = await this.pool.query<
+      SkuListDbRow & { unidad_id: string; costo_referencia: string | number | null }
+    >(
+      `SELECT s.id, s.producto_id, s.codigo, s.atributos, s.estado_catalogo,
+              s.estado_ciclo_vida, s.precio, s.color_hex, s.creado_en,
+              s.unidad_id, s.costo_referencia,
+              p.nombre AS nombre_producto, p.categoria_id
+         FROM skus s JOIN productos p ON p.id = s.producto_id
+        WHERE s.id = $1`,
+      [skuId],
+    );
+    const row = skuResult.rows[0];
+    if (!row) return null;
+
+    const [ubicaciones, fotos, historial, ediciones] = await Promise.all([
+      this.pool.query<{ id: string; codigo: string; nombre: string; es_principal: boolean }>(
+        `SELECT u.id, u.codigo, u.nombre, su.es_principal
+           FROM sku_ubicaciones su JOIN ubicaciones u ON u.id = su.ubicacion_id
+          WHERE su.sku_id = $1
+          ORDER BY su.es_principal DESC, u.nombre`,
+        [skuId],
+      ),
+      this.pool.query<{ foto_id: string; vista: string; orden: number }>(
+        `SELECT r.foto_id, r.vista, r.orden
+           FROM referencias_visuales r
+          WHERE r.sku_id = $1 AND r.activo
+          ORDER BY r.orden`,
+        [skuId],
+      ),
+      this.pool.query<{
+        estado_anterior: string;
+        estado_nuevo: string;
+        motivo: string | null;
+        origen: string;
+        creado_en: Date;
+      }>(
+        `SELECT estado_anterior, estado_nuevo, motivo, origen, creado_en
+           FROM sku_estado_historial
+          WHERE sku_id = $1
+          ORDER BY creado_en DESC`,
+        [skuId],
+      ),
+      this.pool.query<{
+        campos: string[];
+        antes: unknown;
+        despues: unknown;
+        origen: string;
+        creado_en: Date;
+      }>(
+        `SELECT campos, antes, despues, origen, creado_en
+           FROM sku_ediciones
+          WHERE sku_id = $1
+          ORDER BY creado_en DESC`,
+        [skuId],
+      ),
+    ]);
+
+    const historialItems: SkuEstadoCambio[] = historial.rows.map((item) => ({
+      ...item,
+      creado_en: item.creado_en.toISOString(),
+    }));
+    const edicionItems: SkuEdicionItem[] = ediciones.rows.map((item) => ({
+      ...item,
+      creado_en: item.creado_en.toISOString(),
+    }));
+
+    return {
+      sku: {
+        ...mapSkuListRow(row),
+        unidad_id: row.unidad_id,
+        costo_referencia: toNumberOrNull(row.costo_referencia),
+        creado_en: row.creado_en.toISOString(),
+      },
+      ubicaciones: ubicaciones.rows,
+      fotos: fotos.rows,
+      // `movimientos` y `stock` los completa la ruta con el libro de stock.
+      movimientos: [],
+      historial: historialItems,
+      ediciones: edicionItems,
+    };
+  }
+
+  async listProductos(): Promise<ProductoDetailList> {
+    const result = await this.pool.query<ProductoDbRow>(
+      `SELECT id, nombre, descripcion, categoria_id, estado_catalogo, creado_en
+         FROM productos
+        ORDER BY creado_en DESC`,
+    );
+    return { items: result.rows.map(mapProducto), total: result.rows.length };
+  }
+
+  async getProductoDetalle(productoId: string): Promise<ProductoDetalleResponse | null> {
+    const product = await this.pool.query<ProductoDbRow>(
+      `SELECT id, nombre, descripcion, categoria_id, estado_catalogo, creado_en
+         FROM productos WHERE id = $1`,
+      [productoId],
+    );
+    const row = product.rows[0];
+    if (!row) return null;
+    const skus = await this.listSkus({
+      productoId,
+      limit: 100,
+      offset: 0,
+    });
+    return {
+      producto: mapProducto(row),
+      skus: skus.items.map((item) => ({ ...item, stock: 0 })),
+    };
+  }
+
+  async patchProducto(
+    productoId: string,
+    input: PatchProductoRepoInput,
+  ): Promise<ProductoDetalleResponse['producto']> {
+    return this.withTransaction(async (client) => {
+      const current = await client.query<ProductoDbRow>(
+        `SELECT id, nombre, descripcion, categoria_id, estado_catalogo, creado_en
+           FROM productos WHERE id = $1 FOR UPDATE`,
+        [productoId],
+      );
+      const row = current.rows[0];
+      if (!row) throw apiError('REFERENCIA_INEXISTENTE', 'producto inexistente');
+
+      const sets: string[] = [];
+      const values: unknown[] = [productoId];
+      const antes: Record<string, unknown> = {};
+      const despues: Record<string, unknown> = {};
+      const campos: string[] = [];
+      const push = (column: string, value: unknown, field: string, previous: unknown): void => {
+        values.push(value);
+        sets.push(`${column} = $${values.length}`);
+        campos.push(field);
+        antes[field] = previous;
+        despues[field] = value;
+      };
+      if (input.nombre !== undefined) push('nombre', input.nombre, 'nombre', row.nombre);
+      if (input.descripcion !== undefined) {
+        push('descripcion', input.descripcion, 'descripcion', row.descripcion);
+      }
+      if (input.categoriaId !== undefined) {
+        push('categoria_id', input.categoriaId, 'categoria_id', row.categoria_id);
+      }
+      if (sets.length === 0) return mapProducto(row);
+
+      await client.query(
+        `UPDATE productos SET ${sets.join(', ')}, actualizado_en = now() WHERE id = $1`,
+        values,
+      );
+      await client.query(
+        `INSERT INTO producto_ediciones (producto_id, campos, antes, despues, origen)
+         VALUES ($1, $2, $3::jsonb, $4::jsonb, 'manual')`,
+        [productoId, campos, JSON.stringify(antes), JSON.stringify(despues)],
+      );
+      const updated = await client.query<ProductoDbRow>(
+        `SELECT id, nombre, descripcion, categoria_id, estado_catalogo, creado_en
+           FROM productos WHERE id = $1`,
+        [productoId],
+      );
+      const fresh = updated.rows[0];
+      if (!fresh) throw new Error('patchProducto: no row');
+      return mapProducto(fresh);
+    });
+  }
+
+  async archiveSku(skuId: string): Promise<ArchivarSkuResponse> {
+    return this.withTransaction(async (client) => {
+      const current = await client.query<{ estado_catalogo: EstadoCatalogo }>(
+        `SELECT estado_catalogo FROM skus WHERE id = $1 FOR UPDATE`,
+        [skuId],
+      );
+      const row = current.rows[0];
+      if (!row) throw apiError('REFERENCIA_INEXISTENTE');
+      const stock = await this.stockInTx(client, skuId);
+      if (row.estado_catalogo === 'ARCHIVADO') {
+        return { sku_id: skuId, estado_catalogo: 'ARCHIVADO', stock };
+      }
+      await client.query(
+        `UPDATE skus SET estado_catalogo = 'ARCHIVADO', actualizado_en = now() WHERE id = $1`,
+        [skuId],
+      );
+      await client.query(
+        `INSERT INTO sku_estado_historial
+           (sku_id, estado_anterior, estado_nuevo, origen)
+         VALUES ($1, $2, 'ARCHIVADO', 'archivo')`,
+        [skuId, row.estado_catalogo],
+      );
+      return { sku_id: skuId, estado_catalogo: 'ARCHIVADO', stock };
+    });
+  }
+
+  async archiveProducto(productoId: string): Promise<ArchivarProductoResponse> {
+    return this.withTransaction(async (client) => {
+      const current = await client.query<{ estado_catalogo: EstadoCatalogo }>(
+        `SELECT estado_catalogo FROM productos WHERE id = $1 FOR UPDATE`,
+        [productoId],
+      );
+      const row = current.rows[0];
+      if (!row) throw apiError('REFERENCIA_INEXISTENTE', 'producto inexistente');
+      if (row.estado_catalogo === 'ARCHIVADO') {
+        return { producto_id: productoId, estado_catalogo: 'ARCHIVADO', skus_archivados: 0 };
+      }
+      const activos = await client.query<{ id: string }>(
+        `SELECT id FROM skus WHERE producto_id = $1 AND estado_catalogo = 'ACTIVO' FOR UPDATE`,
+        [productoId],
+      );
+      await client.query(
+        `UPDATE skus SET estado_catalogo = 'ARCHIVADO', actualizado_en = now()
+          WHERE producto_id = $1 AND estado_catalogo = 'ACTIVO'`,
+        [productoId],
+      );
+      for (const sku of activos.rows) {
+        await client.query(
+          `INSERT INTO sku_estado_historial
+             (sku_id, estado_anterior, estado_nuevo, origen)
+           VALUES ($1, 'ACTIVO', 'ARCHIVADO', 'archivo')`,
+          [sku.id],
+        );
+      }
+      await client.query(
+        `UPDATE productos SET estado_catalogo = 'ARCHIVADO', actualizado_en = now() WHERE id = $1`,
+        [productoId],
+      );
+      await client.query(
+        `INSERT INTO producto_ediciones (producto_id, campos, antes, despues, origen)
+         VALUES ($1, ARRAY['estado_catalogo'],
+                 '{"estado_catalogo":"ACTIVO"}'::jsonb,
+                 '{"estado_catalogo":"ARCHIVADO"}'::jsonb, 'archivo')`,
+        [productoId],
+      );
+      return {
+        producto_id: productoId,
+        estado_catalogo: 'ARCHIVADO',
+        skus_archivados: activos.rowCount ?? activos.rows.length,
+      };
+    });
+  }
+
+  async reactivarProducto(productoId: string): Promise<ProductoDetalleResponse['producto']> {
+    return this.withTransaction(async (client) => {
+      const current = await client.query<ProductoDbRow>(
+        `SELECT id, nombre, descripcion, categoria_id, estado_catalogo, creado_en
+           FROM productos WHERE id = $1 FOR UPDATE`,
+        [productoId],
+      );
+      const row = current.rows[0];
+      if (!row) throw apiError('REFERENCIA_INEXISTENTE', 'producto inexistente');
+      if (row.categoria_id === null) {
+        throw apiError('CONFLICTO', 'un producto ACTIVO exige categoria');
+      }
+      if (row.estado_catalogo === 'BORRADOR') {
+        throw apiError('CONFLICTO', 'un BORRADOR se promueve, no se reactiva');
+      }
+      if (row.estado_catalogo !== 'ACTIVO') {
+        await client.query(
+          `UPDATE productos SET estado_catalogo = 'ACTIVO', actualizado_en = now() WHERE id = $1`,
+          [productoId],
+        );
+        await client.query(
+          `INSERT INTO producto_ediciones (producto_id, campos, antes, despues, origen)
+           VALUES ($1, ARRAY['estado_catalogo'], $2::jsonb, $3::jsonb, 'reactivacion')`,
+          [
+            productoId,
+            JSON.stringify({ estado_catalogo: row.estado_catalogo }),
+            JSON.stringify({ estado_catalogo: 'ACTIVO' }),
+          ],
+        );
+      }
+      return {
+        ...mapProducto(row),
+        estado_catalogo: 'ACTIVO',
+      };
+    });
+  }
+
+  async mergeProductos(
+    productoId: string,
+    fusionarIds: readonly string[],
+  ): Promise<MergeProductosResponse> {
+    return this.withTransaction(async (client) => {
+      const target = await client.query<{ estado_catalogo: EstadoCatalogo }>(
+        `SELECT estado_catalogo FROM productos WHERE id = $1 FOR UPDATE`,
+        [productoId],
+      );
+      const targetRow = target.rows[0];
+      if (!targetRow) throw apiError('REFERENCIA_INEXISTENTE', 'producto destino inexistente');
+      if (targetRow.estado_catalogo === 'ARCHIVADO') throw apiError('PRODUCTO_ARCHIVADO');
+
+      const sources = [...new Set(fusionarIds)].filter((id) => id !== productoId);
+      let movidos = 0;
+      const eliminados: string[] = [];
+
+      for (const sourceId of sources) {
+        const source = await client.query<{ estado_catalogo: EstadoCatalogo }>(
+          `SELECT estado_catalogo FROM productos WHERE id = $1 FOR UPDATE`,
+          [sourceId],
+        );
+        if (!source.rows[0]) throw apiError('REFERENCIA_INEXISTENTE', 'producto a fusionar inexistente');
+
+        const skus = await client.query<{ id: string }>(
+          `SELECT id FROM skus WHERE producto_id = $1 FOR UPDATE`,
+          [sourceId],
+        );
+        await client.query(
+          `UPDATE skus SET producto_id = $1, actualizado_en = now() WHERE producto_id = $2`,
+          [productoId, sourceId],
+        );
+        for (const sku of skus.rows) {
+          await client.query(
+            `INSERT INTO sku_ediciones (sku_id, campos, antes, despues, origen)
+             VALUES ($1, ARRAY['producto_id'], $2::jsonb, $3::jsonb, 'merge')`,
+            [
+              sku.id,
+              JSON.stringify({ producto_id: sourceId }),
+              JSON.stringify({ producto_id: productoId }),
+            ],
+          );
+        }
+        movidos += skus.rows.length;
+
+        // Las referencias de nivel SKU viajan con el SKU; las de nivel modelo
+        // se reasignan al padre que sobrevive.
+        await client.query(
+          `UPDATE referencias_visuales SET producto_id = $1 WHERE producto_id = $2`,
+          [productoId, sourceId],
+        );
+
+        const remaining = await client.query<{ skus: string | number; refs: string | number }>(
+          `SELECT (SELECT count(*)::int FROM skus WHERE producto_id = $1) AS skus,
+                  (SELECT count(*)::int FROM referencias_visuales WHERE producto_id = $1) AS refs`,
+          [sourceId],
+        );
+        const counts = remaining.rows[0];
+        if (counts && Number(counts.skus) === 0 && Number(counts.refs) === 0) {
+          await client.query('DELETE FROM productos WHERE id = $1', [sourceId]);
+          eliminados.push(sourceId);
+        }
+      }
+
+      await client.query(
+        `INSERT INTO producto_ediciones (producto_id, campos, antes, despues, origen)
+         VALUES ($1, ARRAY['skus'], $2::jsonb, $3::jsonb, 'merge')`,
+        [
+          productoId,
+          JSON.stringify({ fusionados: sources }),
+          JSON.stringify({ producto_id: productoId }),
+        ],
+      );
+
+      return { producto_id: productoId, skus_movidos: movidos, productos_eliminados: eliminados };
+    });
+  }
+
+  private async stockInTx(client: PoolClient, skuId: string): Promise<number> {
+    const result = await client.query<{ stock: string | number }>(
+      `SELECT COALESCE(SUM(cantidad * signo), 0)::int AS stock FROM movimientos WHERE sku_id = $1`,
+      [skuId],
+    );
+    return Number(result.rows[0]?.stock ?? 0);
   }
 }

@@ -243,6 +243,32 @@ export class PgInventoryRepository implements InventoryRepository {
     return Number(result.rows[0]?.stock ?? 0);
   }
 
+  async stockOfMany(skuIds: readonly string[]): Promise<Map<string, number>> {
+    const out = new Map<string, number>();
+    if (skuIds.length === 0) return out;
+    const result = await this.pool.query<{ sku_id: string; stock: number | string }>(
+      `SELECT sku_id, COALESCE(SUM(cantidad * signo), 0)::int AS stock
+         FROM movimientos
+        WHERE sku_id = ANY($1::uuid[])
+        GROUP BY sku_id`,
+      [skuIds],
+    );
+    for (const row of result.rows) out.set(row.sku_id, Number(row.stock));
+    for (const id of skuIds) if (!out.has(id)) out.set(id, 0);
+    return out;
+  }
+
+  async listMovements(skuId: string, limit: number): Promise<MovementRow[]> {
+    const result = await this.pool.query<MovementDbRow>(
+      `SELECT ${MOVEMENT_COLUMNS} FROM movimientos
+        WHERE sku_id = $1
+        ORDER BY creado_en DESC
+        LIMIT $2`,
+      [skuId, limit],
+    );
+    return result.rows.map(mapMovement);
+  }
+
   async findMovementByClientId(clientMovimientoId: string): Promise<MovementRow | null> {
     const result = await this.pool.query<MovementDbRow>(
       `SELECT ${MOVEMENT_COLUMNS} FROM movimientos WHERE client_movimiento_id = $1`,
@@ -469,6 +495,17 @@ export class PgCaptureRepository implements CaptureRepository {
     const row = result.rows[0];
     if (!row) throw new Error('addDrilldown: insert returned no row');
     return row;
+  }
+
+  async listBySku(skuId: string, limit: number): Promise<CaptureRecord[]> {
+    const result = await this.pool.query<CaptureDbRow>(
+      `SELECT ${CAPTURE_COLUMNS} FROM capturas
+        WHERE sku_id = $1
+        ORDER BY creado_en DESC
+        LIMIT $2`,
+      [skuId, limit],
+    );
+    return result.rows.map(mapCapture);
   }
 
   async listPendientes(): Promise<CaptureRecord[]> {

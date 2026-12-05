@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { Router, type Request } from 'express';
 import {
   productoCreateSchema,
+  productoMergeSchema,
+  productoPatchSchema,
   skuCreateSchema,
+  skuListQuerySchema,
   skuPatchSchema,
   type ProductoCreateInput,
   type SkuCreateInput,
@@ -11,7 +14,7 @@ import type { AppDeps } from '../deps';
 import { apiError } from '../errors';
 import { requireElevation, requireSession } from '../auth/middleware';
 import { graduateKey } from '../storage';
-import type { ReferenceAnalysis } from '../repos/types';
+import type { ReferenceAnalysis, SkuListRow } from '../repos/types';
 
 function paramId(value: string | string[] | undefined, code: 'NO_ENCONTRADO' = 'NO_ENCONTRADO'): string {
   const raw = Array.isArray(value) ? value[0] : value;
@@ -289,6 +292,125 @@ export function productosRouter(deps: AppDeps): Router {
     const skuId = paramId(req.params.id);
     const result = await deps.catalogRepo.promoteSku(skuId);
     res.status(200).json(result);
+  });
+
+  // -------------------------------------------------------------------------
+  // F5 — consulta, edición ligera y ciclo de catálogo
+  // -------------------------------------------------------------------------
+
+  /** Completa el stock derivado de una lista de SKU (vista `stock_sku`). */
+  async function conStock(rows: readonly SkuListRow[]) {
+    const stock = await deps.inventoryRepo.stockOfMany(rows.map((row) => row.id));
+    return rows.map((row) => ({ ...row, stock: stock.get(row.id) ?? 0 }));
+  }
+
+  router.get('/skus', requireSession, async (req, res) => {
+    const query = skuListQuerySchema.parse(req.query);
+    const { items, total } = await deps.catalogRepo.listSkus({
+      q: query.q ?? null,
+      categoriaId: query.categoria_id ?? null,
+      productoId: query.producto_id ?? null,
+      estadoCatalogo: query.estado_catalogo ?? null,
+      estadoCicloVida: query.estado_ciclo_vida ?? null,
+      limit: query.limit,
+      offset: query.offset,
+    });
+    res.status(200).json({
+      items: await conStock(items),
+      total,
+      limit: query.limit,
+      offset: query.offset,
+    });
+  });
+
+  router.get('/skus/:id', requireSession, async (req, res) => {
+    const skuId = paramId(req.params.id);
+    const ficha = await deps.catalogRepo.getSkuFicha(skuId);
+    if (!ficha) throw apiError('REFERENCIA_INEXISTENTE');
+    const [stock, movimientos, capturas] = await Promise.all([
+      deps.inventoryRepo.stockOf(skuId),
+      deps.inventoryRepo.listMovements(skuId, 20),
+      deps.captureRepo.listBySku(skuId, 10),
+    ]);
+    res.status(200).json({
+      ...ficha,
+      stock,
+      movimientos: movimientos.map((movimiento) => ({
+        ...movimiento,
+        creado_en: movimiento.creado_en.toISOString(),
+      })),
+      capturas: capturas.map((captura) => ({
+        captura_id: captura.id,
+        decision: captura.decision,
+        motivo: captura.motivo,
+        salida: captura.salida,
+        creado_en: captura.creado_en.toISOString(),
+      })),
+    });
+  });
+
+  /** Archivar retira sin borrar y avisa si el stock no es 0 (00 §9). */
+  router.post('/skus/:id/archivar', requireSession, async (req, res) => {
+    const skuId = paramId(req.params.id);
+    const result = await deps.catalogRepo.archiveSku(skuId);
+    const stock = await deps.inventoryRepo.stockOf(skuId);
+    res.status(200).json({ ...result, stock });
+  });
+
+  router.get('/productos', requireSession, requireElevation, async (_req, res) => {
+    res.status(200).json(await deps.catalogRepo.listProductos());
+  });
+
+  router.get('/productos/:id', requireSession, async (req, res) => {
+    const productoId = paramId(req.params.id);
+    const detalle = await deps.catalogRepo.getProductoDetalle(productoId);
+    if (!detalle) throw apiError('REFERENCIA_INEXISTENTE', 'producto inexistente');
+    res.status(200).json({
+      producto: detalle.producto,
+      skus: await conStock(detalle.skus),
+    });
+  });
+
+  /** `PATCH /productos/:id` toca nombre, descripción y categoría, nada más. */
+  router.patch('/productos/:id', requireSession, requireElevation, async (req, res) => {
+    const productoId = paramId(req.params.id);
+    const body = productoPatchSchema.parse(req.body ?? {});
+    if (body.categoria_id === null) {
+      const producto = await deps.catalogRepo.getProducto(productoId);
+      if (!producto) throw apiError('REFERENCIA_INEXISTENTE', 'producto inexistente');
+      if (producto.estado_catalogo === 'ACTIVO') {
+        throw apiError('VALIDACION', 'un producto ACTIVO exige categoria');
+      }
+    } else if (body.categoria_id) {
+      const categoria = await deps.catalogRepo.getCategoria(body.categoria_id);
+      if (!categoria) throw apiError('REFERENCIA_INEXISTENTE', 'categoria inexistente');
+    }
+    const producto = await deps.catalogRepo.patchProducto(productoId, {
+      nombre: body.nombre,
+      descripcion: body.descripcion,
+      categoriaId: body.categoria_id,
+    });
+    res.status(200).json({ producto });
+  });
+
+  /** Merge: solo con elevación; reasigna SKU y conserva sus referencias. */
+  router.post('/productos/:id/merge', requireSession, requireElevation, async (req, res) => {
+    const productoId = paramId(req.params.id);
+    const body = productoMergeSchema.parse(req.body ?? {});
+    const result = await deps.catalogRepo.mergeProductos(productoId, body.fusionar_ids);
+    res.status(200).json(result);
+  });
+
+  /** Archivar el producto arrastra sus SKU `ACTIVO` en la misma transacción. */
+  router.post('/productos/:id/archivar', requireSession, requireElevation, async (req, res) => {
+    const productoId = paramId(req.params.id);
+    res.status(200).json(await deps.catalogRepo.archiveProducto(productoId));
+  });
+
+  /** Reactivar el padre no reactiva sus variantes. */
+  router.post('/productos/:id/reactivar', requireSession, requireElevation, async (req, res) => {
+    const productoId = paramId(req.params.id);
+    res.status(200).json({ producto: await deps.catalogRepo.reactivarProducto(productoId) });
   });
 
   return router;
