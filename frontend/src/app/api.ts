@@ -4,8 +4,10 @@ import { firstValueFrom } from "rxjs";
 import type {
   ApiErrorCode,
   CapturaResponse,
+  CatalogWriteResult,
   EnrolarInput,
   FeedbackResultado,
+  FotoUploadResponse,
 } from "@stocky/shared";
 
 /** Contrato de `POST /capturas` (multipart) desde el cliente. */
@@ -27,6 +29,23 @@ export interface SesionActual {
   etiqueta: string;
   elevada_hasta: string | null;
   expira_en: string;
+}
+
+/** Datos del formulario de alta; `productoId` convierte el envío en variante. */
+export interface AltaInput {
+  productoId?: string | null;
+  nombre?: string;
+  descripcion?: string;
+  categoriaNombre?: string | null;
+  fotoIds: string[];
+  ubicacionNombres: string[];
+  sku: {
+    codigo?: string;
+    atributos: Record<string, string | number | boolean>;
+    precio?: number;
+    costo_referencia?: number;
+    color_hex?: string;
+  };
 }
 
 const MENSAJES: Partial<Record<ApiErrorCode, string>> = {
@@ -120,5 +139,38 @@ export class StockyApi {
     await firstValueFrom(
       this.http.post(`/api/v1/capturas/${capturaId}/feedback`, envio),
     );
+  }
+
+  /** `POST /fotos`: la foto nace en `tmp/` y devuelve su `foto_id` (F4). */
+  async subirFoto(photo: Blob): Promise<FotoUploadResponse> {
+    const form = new FormData();
+    form.append("photo", photo, "alta.jpg");
+    return firstValueFrom(this.http.post<FotoUploadResponse>("/api/v1/fotos", form));
+  }
+
+  /** `POST /productos` y `POST /productos/:id/skus` devuelven `faltantes`. */
+  async crearAlta(input: AltaInput): Promise<CatalogWriteResult> {
+    const sku = {
+      ...input.sku,
+      foto_ids: input.fotoIds,
+      ubicacion_nombres: input.ubicacionNombres,
+    };
+    if (input.productoId) {
+      return firstValueFrom(
+        this.http.post<CatalogWriteResult>(
+          `/api/v1/productos/${input.productoId}/skus`,
+          sku,
+        ),
+      );
+    }
+    const body = {
+      nombre: input.nombre,
+      ...(input.descripcion ? { descripcion: input.descripcion } : {}),
+      ...(input.categoriaNombre ? { categoria_nombre: input.categoriaNombre } : {}),
+      foto_ids: input.fotoIds,
+      ubicacion_nombres: input.ubicacionNombres,
+      sku,
+    };
+    return firstValueFrom(this.http.post<CatalogWriteResult>("/api/v1/productos", body));
   }
 }

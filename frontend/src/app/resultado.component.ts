@@ -123,7 +123,7 @@ import {
           @if (respuesta().candidatos.length > 0) {
             <button
               type="button"
-              (click)="pedirAlta()"
+              (click)="pedirAltaNueva()"
               [disabled]="ocupado() || !!aviso()"
               class="w-full rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 disabled:opacity-50"
             >
@@ -163,7 +163,7 @@ import {
           <p
             class="rounded-lg border border-slate-800 bg-slate-900/50 p-3 text-sm text-slate-400"
           >
-            La base no ofrece una identidad para esta foto. El alta queda lista abajo con lo que
+            La base no ofrece una identidad para esta foto. El alta queda lista con lo que
             sí se pudo sugerir.
           </p>
         }
@@ -200,7 +200,7 @@ import {
       @if (muestraCrearVariante()) {
         <button
           type="button"
-          (click)="pedirAlta()"
+          (click)="pedirAltaVariante()"
           [disabled]="ocupado() || !!aviso()"
           class="w-full rounded-lg border border-emerald-700/60 bg-emerald-950/30 px-4 py-2.5 text-sm font-medium text-emerald-200 disabled:opacity-50"
         >
@@ -258,28 +258,31 @@ import {
       }
 
       @if (muestraAlta()) {
-        <section class="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+        <section class="flex flex-col gap-2 rounded-xl border border-slate-800 bg-slate-900/60 p-4">
           <p class="text-[11px] uppercase tracking-wider text-slate-400">Alta de la pieza</p>
           @if (sugerida(); as categoria) {
-            <p class="mt-2 text-sm">
+            <p class="text-sm">
               Categoría sugerida: <span class="font-medium">{{ etiqueta(categoria) }}</span>
             </p>
           } @else {
-            <p class="mt-2 text-sm text-slate-400">
+            <p class="text-sm text-slate-400">
               Sin categoría sugerida: el alta usará
               <span class="font-medium text-slate-300">por-definir</span>.
             </p>
           }
           @if (productoTop(); as modelo) {
-            <p class="mt-1 text-sm text-slate-400">
+            <p class="text-sm text-slate-400">
               Modelo sugerido: <span class="text-slate-300">{{ etiqueta(modelo) }}</span>
             </p>
           }
-          <p class="mt-3 text-xs leading-relaxed text-slate-500">
-            El formulario de alta se completa en la fase de catálogo; la categoría ya queda
-            precargada. Mientras tanto, la pieza puede quedar pendiente de triage sin perder la
-            captura.
-          </p>
+          <button
+            type="button"
+            (click)="pedirAltaNueva()"
+            [disabled]="ocupado() || !!aviso()"
+            class="mt-1 w-full rounded-lg bg-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-900 disabled:opacity-40"
+          >
+            Abrir formulario de alta
+          </button>
         </section>
       }
 
@@ -312,6 +315,8 @@ export class ResultadoComponent {
   readonly elegirCategoria = output<{ categoriaId: string }>();
   readonly derivar = output<void>();
   readonly nueva = output<void>();
+  /** Abre el formulario de alta; `productoId` lo convierte en variante. */
+  readonly alta = output<{ productoId: string | null }>();
 
   protected readonly ui = computed(() => uiDeSalida(this.respuesta().salida));
   protected readonly motivo = computed(() => textoDeMotivo(this.respuesta().motivo));
@@ -398,9 +403,14 @@ export class ResultadoComponent {
     }
   }
 
-  protected pedirAlta(): void {
+  protected pedirAltaNueva(): void {
     if (this.ocupado() || this.aviso()) return;
-    this.altaSolicitada.set(true);
+    this.alta.emit({ productoId: null });
+  }
+
+  protected pedirAltaVariante(): void {
+    if (this.ocupado() || this.aviso()) return;
+    this.alta.emit({ productoId: this.productoTop()?.id ?? null });
   }
 
   protected cambiarCantidad(delta: number): void {

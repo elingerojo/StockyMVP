@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from "@angular/core";
-import type { CapturaResponse } from "@stocky/shared";
+import { categoriaSugerida, type CapturaResponse, type CatalogWriteResult } from "@stocky/shared";
 import { StockyApi, mensajeDeError, type SesionActual } from "./api";
+import { AltaComponent } from "./alta.component";
 import { comprimirFoto, nuevoClientCapturaId } from "./foto";
 import { cuerpoDeEnrolar, leerTokenDeFragmento } from "./invitacion";
 import { ResultadoComponent } from "./resultado.component";
@@ -15,7 +16,7 @@ type ApiEstado = "sin-probar" | "ok" | "error";
 @Component({
   selector: "app-root",
   standalone: true,
-  imports: [ResultadoComponent],
+  imports: [ResultadoComponent, AltaComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <main class="mx-auto flex min-h-dvh w-full max-w-md flex-col gap-6 px-5 py-8">
@@ -84,6 +85,14 @@ type ApiEstado = "sin-probar" | "ok" | "error";
             <span class="font-mono text-xs">#i=…</span>— para activarlo.
           </p>
         </section>
+      } @else if (altaAbierta()) {
+        <app-alta
+          [captura]="respuesta()"
+          [productoId]="altaProductoId()"
+          [categoriaSugerida]="categoriaDeAlta()"
+          (cerrar)="cerrarAlta()"
+          (guardado)="altaGuardada($event)"
+        />
       } @else if (respuesta(); as captura) {
         <app-resultado
           [respuesta]="captura"
@@ -93,6 +102,7 @@ type ApiEstado = "sin-probar" | "ok" | "error";
           (elegirCategoria)="elegirCategoria($event)"
           (derivar)="derivar()"
           (nueva)="nueva()"
+          (alta)="abrirAlta($event)"
         />
       } @else {
         <section class="flex flex-col gap-4">
@@ -160,6 +170,9 @@ export class AppComponent {
   protected readonly mensaje = signal<string | null>(null);
   protected readonly aviso = signal<string | null>(null);
   protected readonly respuesta = signal<CapturaResponse | null>(null);
+  protected readonly altaAbierta = signal(false);
+  protected readonly altaProductoId = signal<string | null>(null);
+  private altaGuardadaPendiente = false;
 
   /** Idempotencia del `POST /capturas`: se fija al elegir la foto. */
   private clientCapturaId: string | null = null;
@@ -293,6 +306,33 @@ export class AppComponent {
       this.mensaje.set(mensajeDeError(error));
     } finally {
       this.ocupado.set(false);
+    }
+  }
+
+  protected readonly categoriaDeAlta = computed(() => {
+    const captura = this.respuesta();
+    if (!captura) return null;
+    const sugerida = categoriaSugerida(captura.candidatos);
+    return sugerida?.nombre ?? null;
+  });
+
+  protected abrirAlta(evento: { productoId: string | null }): void {
+    this.altaProductoId.set(evento.productoId);
+    this.altaGuardadaPendiente = false;
+    this.altaAbierta.set(true);
+  }
+
+  protected altaGuardada(_resultado: CatalogWriteResult): void {
+    this.altaGuardadaPendiente = true;
+  }
+
+  protected cerrarAlta(): void {
+    this.altaAbierta.set(false);
+    this.altaProductoId.set(null);
+    if (this.altaGuardadaPendiente) {
+      this.altaGuardadaPendiente = false;
+      this.nueva();
+      this.aviso.set("Alta guardada. Puedes capturar la siguiente pieza.");
     }
   }
 
