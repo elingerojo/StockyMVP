@@ -568,6 +568,39 @@ async function checkLotes(client: PoolClient, checks: Check[]): Promise<void> {
     reclamado,
     `item=${String(claimed?.id ?? '')} estado=${String(claimed?.estado ?? '')} intentos=${String(claimed?.intentos ?? '')}`,
   );
+
+  // El mismo patrón `UPDATE ... FROM` existe en el recálculo del lote; sin
+  // `RETURNING l.*` los contadores también salen ambiguos.
+  const recalculado = await firstRow(
+    client,
+    `UPDATE lotes l
+        SET procesados = s.procesados,
+            exitosos = s.exitosos,
+            fallidos = s.fallidos,
+            estado = CASE
+              WHEN l.estado = 'CANCELADO' THEN 'CANCELADO'
+              WHEN s.procesados = l.total AND s.fallidos = l.total THEN 'FALLIDO'
+              WHEN s.procesados = l.total AND s.fallidos = 0 THEN 'COMPLETADO'
+              WHEN s.procesados = l.total THEN 'PARCIAL'
+              ELSE 'PROCESANDO'
+            END,
+            actualizado_en = now()
+       FROM (
+         SELECT count(*) FILTER (WHERE estado IN ('OK','ERROR','OMITIDO'))::int AS procesados,
+                count(*) FILTER (WHERE estado = 'OK')::int AS exitosos,
+                count(*) FILTER (WHERE estado = 'ERROR')::int AS fallidos
+           FROM lote_items WHERE lote_id = $1
+       ) s
+      WHERE l.id = $1
+      RETURNING l.procesados, l.exitosos, l.fallidos, l.estado`,
+    [loteId],
+  );
+  addCheck(
+    checks,
+    'recalculo de lote',
+    Number(recalculado?.procesados ?? -1) === 0 && String(recalculado?.estado ?? '') === 'PROCESANDO',
+    `procesados=${String(recalculado?.procesados ?? '')} estado=${String(recalculado?.estado ?? '')}`,
+  );
 }
 
 async function main(): Promise<void> {

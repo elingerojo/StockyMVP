@@ -109,7 +109,7 @@ async function recalcular(client: PoolClient, loteId: string): Promise<LoteRecor
            FROM lote_items WHERE lote_id = $1
        ) s
       WHERE l.id = $1
-      RETURNING ${LOTE_COLUMNS}`,
+      RETURNING l.*`,
     [loteId],
   );
   const row = result.rows[0];
