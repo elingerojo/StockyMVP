@@ -1,8 +1,10 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from "@angular/core";
 import { categoriaSugerida, type CapturaResponse, type CatalogWriteResult } from "@stocky/shared";
 import { StockyApi, esFalloDeRed, mensajeDeError, type SesionActual } from "./api";
+import { AdminComponent } from "./admin.component";
 import { AltaComponent } from "./alta.component";
 import { AuditoriaComponent } from "./auditoria.component";
+import { BorradoresComponent } from "./borradores.component";
 import { BandejaComponent } from "./bandeja.component";
 import { ColaComponent } from "./cola.component";
 import { FichaComponent } from "./ficha.component";
@@ -31,6 +33,8 @@ type ApiEstado = "sin-probar" | "ok" | "error";
     BandejaComponent,
     RevisionComponent,
     AuditoriaComponent,
+    BorradoresComponent,
+    AdminComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -126,6 +130,10 @@ type ApiEstado = "sin-probar" | "ok" | "error";
             <span class="font-mono text-xs">#i=…</span>— para activarlo.
           </p>
         </section>
+      } @else if (adminAbierto()) {
+        <app-admin (cerrar)="adminAbierto.set(false)" />
+      } @else if (borradoresAbiertos()) {
+        <app-borradores (cerrar)="borradoresAbiertos.set(false)" />
       } @else if (auditoriaAbierta()) {
         <app-auditoria (cerrar)="auditoriaAbierta.set(false)" />
       } @else if (altaAbierta()) {
@@ -270,6 +278,22 @@ type ApiEstado = "sin-probar" | "ok" | "error";
             volver la conexión. Con la Bandeja puedes fotografiar varias piezas sin esperar la
             decisión.
           </p>
+          <div class="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              (click)="borradoresAbiertos.set(true)"
+              class="rounded-lg border border-slate-700 px-3 py-2 text-xs font-medium text-slate-300"
+            >
+              Borradores de catálogo
+            </button>
+            <button
+              type="button"
+              (click)="adminAbierto.set(true)"
+              class="rounded-lg border border-slate-700 px-3 py-2 text-xs font-medium text-slate-300"
+            >
+              Administración
+            </button>
+          </div>
           <button
             type="button"
             data-testid="abrir-auditoria"
@@ -308,6 +332,11 @@ export class AppComponent {
   protected readonly respuesta = signal<CapturaResponse | null>(null);
   protected readonly altaAbierta = signal(false);
   protected readonly auditoriaAbierta = signal(false);
+  protected readonly borradoresAbiertos = signal(false);
+  /** `/admin` abre el shell de administración también por URL. */
+  protected readonly adminAbierto = signal(
+    typeof window !== "undefined" && window.location.pathname.startsWith("/admin"),
+  );
   protected readonly altaProductoId = signal<string | null>(null);
   protected readonly fichaSku = signal<string | null>(null);
   private altaGuardadaPendiente = false;

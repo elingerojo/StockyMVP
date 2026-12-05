@@ -2,27 +2,52 @@ import { HttpClient, HttpErrorResponse } from "@angular/common/http";
 import { inject, Injectable } from "@angular/core";
 import { firstValueFrom } from "rxjs";
 import type {
+  ActividadResponse,
   ApiErrorCode,
   ArchivarSkuResponse,
+  AutoguardadoApi,
+  AutoguardadoListResponse,
   CapturaResponse,
   CapturasListResponse,
   CatalogWriteResult,
+  DispositivosResponse,
   EnrolarInput,
+  ExperienciaApi,
   FeedbackResultado,
   FotoUploadResponse,
+  InvitacionResponse,
   LoteApi,
   LoteCreateResponse,
   LoteItemsResponse,
   LoteProgresoEvento,
   LoteTipo,
+  MergeProductosResponse,
   MetricasLatenciaResponse,
   MovimientoResponse,
+  NivelExperiencia,
+  NivelHistorialResponse,
   PendientesResponse,
+  PresetResponse,
   ProductoDetalleResponse,
   PurgaReportApi,
   SkuFichaResponse,
   SkuListResponse,
 } from "@stocky/shared";
+
+/** Identificador efímero de pestaña para el preset de experiencia (no es credencial). */
+const PRESET_SESSION_KEY = "stocky-preset-session";
+
+function presetSessionId(): string {
+  try {
+    const existente = sessionStorage.getItem(PRESET_SESSION_KEY);
+    if (existente) return existente;
+    const nuevo = crypto.randomUUID();
+    sessionStorage.setItem(PRESET_SESSION_KEY, nuevo);
+    return nuevo;
+  } catch {
+    return "sesion-local";
+  }
+}
 
 /** Contrato de `POST /capturas` (multipart) desde el cliente. */
 export interface IdentificarInput {
@@ -55,11 +80,16 @@ export interface MovimientoInput {
   signo?: -1 | 1;
 }
 
-/** Edición ligera del SKU (F5); los vectores y `codigo` no se editan. */
+/**
+ * Edición ligera del SKU (F5/F8); los vectores y `codigo` no se editan.
+ * `foto_ids` solo añade imágenes a un BORRADOR; el servidor rechaza un ACTIVO.
+ */
 export interface SkuEdicionInput {
   precio?: number;
   costo_referencia?: number;
   color_hex?: string;
+  atributos?: Record<string, string | number | boolean>;
+  foto_ids?: string[];
 }
 
 /** Un ítem de lote ya subido: el lote no recibe binarios (00 §9). */
@@ -146,6 +176,11 @@ export function mensajeDeError(error: unknown): string {
 export class StockyApi {
   private readonly http = inject(HttpClient);
 
+  /** El servidor calcula `flags` con el preset de esta pestaña. */
+  private presetHeaders(): { headers: Record<string, string> } {
+    return { headers: { "x-session-id": presetSessionId() } };
+  }
+
   async salud(): Promise<void> {
     await firstValueFrom(this.http.get("/health"));
   }
@@ -187,7 +222,9 @@ export class StockyApi {
     form.append("photo", input.photo, "captura.jpg");
     form.append("client_captura_id", input.clientCapturaId);
     if (input.categoriaId) form.append("categoria_id", input.categoriaId);
-    return firstValueFrom(this.http.post<CapturaResponse>("/api/v1/capturas", form));
+    return firstValueFrom(
+      this.http.post<CapturaResponse>("/api/v1/capturas", form, this.presetHeaders()),
+    );
   }
 
   /** Repite la búsqueda con el embedding persistido: no se reenvía la foto. */
@@ -269,7 +306,7 @@ export class StockyApi {
   /** Encola un lote entero en una sola peticion; responde `202`. */
   async crearLote(input: LoteCreateInput): Promise<LoteCreateResponse> {
     return firstValueFrom(
-      this.http.post<LoteCreateResponse>("/api/v1/lotes", input),
+      this.http.post<LoteCreateResponse>("/api/v1/lotes", input, this.presetHeaders()),
     );
   }
 
@@ -345,6 +382,124 @@ export class StockyApi {
     return firstValueFrom(
       this.http.post<PurgaReportApi>("/api/v1/maintenance/purge", { modo }),
     );
+  }
+
+  // -------------------------------------------------------------------------
+  // Niveles de experiencia y administración (F8)
+  // -------------------------------------------------------------------------
+
+  async experiencia(): Promise<ExperienciaApi> {
+    return firstValueFrom(
+      this.http.get<ExperienciaApi>("/api/v1/experience", this.presetHeaders()),
+    );
+  }
+
+  /** Cambia el nivel persistente; exige sesión elevada. */
+  async cambiarNivel(nivel: NivelExperiencia, nota?: string): Promise<ExperienciaApi> {
+    return firstValueFrom(
+      this.http.put<ExperienciaApi>(
+        "/api/v1/experience",
+        nota ? { nivel, nota } : { nivel },
+        this.presetHeaders(),
+      ),
+    );
+  }
+
+  /** El preset de pestaña no cambia el nivel persistente ni el historial. */
+  async fijarPreset(nivel: NivelExperiencia): Promise<PresetResponse> {
+    return firstValueFrom(
+      this.http.put<PresetResponse>(
+        "/api/v1/experience/preset",
+        { nivel },
+        this.presetHeaders(),
+      ),
+    );
+  }
+
+  async historialNivel(): Promise<NivelHistorialResponse> {
+    return firstValueFrom(
+      this.http.get<NivelHistorialResponse>("/api/v1/experience/history"),
+    );
+  }
+
+  async registrarActividad(input: {
+    altas?: number;
+    capturas?: number;
+    consultas?: number;
+    correcciones?: number;
+  }): Promise<ActividadResponse> {
+    return firstValueFrom(
+      this.http.post<ActividadResponse>(
+        "/api/v1/experience/activity",
+        input,
+        this.presetHeaders(),
+      ),
+    );
+  }
+
+  async autoguardados(): Promise<AutoguardadoListResponse> {
+    return firstValueFrom(this.http.get<AutoguardadoListResponse>("/api/v1/autoguardados"));
+  }
+
+  async crearAutoguardado(
+    payload: Record<string, unknown>,
+    fotoIds: string[],
+  ): Promise<{ autoguardado: AutoguardadoApi }> {
+    return firstValueFrom(
+      this.http.post<{ autoguardado: AutoguardadoApi }>("/api/v1/autoguardados", {
+        payload,
+        foto_ids: fotoIds,
+      }),
+    );
+  }
+
+  async actualizarAutoguardado(
+    id: string,
+    patch: Partial<Pick<AutoguardadoApi, "payload" | "foto_ids" | "estado">>,
+  ): Promise<{ autoguardado: AutoguardadoApi }> {
+    return firstValueFrom(
+      this.http.patch<{ autoguardado: AutoguardadoApi }>(
+        `/api/v1/autoguardados/${id}`,
+        patch,
+      ),
+    );
+  }
+
+  async borrarAutoguardado(id: string): Promise<void> {
+    await firstValueFrom(this.http.delete(`/api/v1/autoguardados/${id}`));
+  }
+
+  /** Fusionar exige elevación y deja un solo padre con las variantes. */
+  async mergeProductos(
+    productoId: string,
+    fusionarIds: string[],
+  ): Promise<MergeProductosResponse> {
+    return firstValueFrom(
+      this.http.post<MergeProductosResponse>(`/api/v1/productos/${productoId}/merge`, {
+        fusionar_ids: fusionarIds,
+      }),
+    );
+  }
+
+  /** Promover es la única vía a `ACTIVO` y va con sesión de dispositivo. */
+  async promoverSku(skuId: string): Promise<CatalogWriteResult> {
+    return firstValueFrom(
+      this.http.post<CatalogWriteResult>(`/api/v1/skus/${skuId}/promover`, {}),
+    );
+  }
+
+  async dispositivos(): Promise<DispositivosResponse> {
+    return firstValueFrom(this.http.get<DispositivosResponse>("/api/v1/auth/dispositivos"));
+  }
+
+  async crearInvitacion(etiqueta: string): Promise<InvitacionResponse> {
+    return firstValueFrom(
+      this.http.post<InvitacionResponse>("/api/v1/auth/invitaciones", { etiqueta }),
+    );
+  }
+
+  async revocarDispositivo(id: string): Promise<void> {
+    await firstValueFrom(this.http.delete(`/api/v1/auth/dispositivos/${id}`));
   }
 
   /** `POST /productos` y `POST /productos/:id/skus` devuelven `faltantes`. */

@@ -4,6 +4,7 @@ import {
   computed,
   inject,
   input,
+  type OnInit,
   output,
   signal,
 } from "@angular/core";
@@ -40,7 +41,7 @@ import { comprimirFoto } from "./foto";
         </div>
         <button
           type="button"
-          (click)="cerrar.emit()"
+          (click)="cerrarFormulario()"
           class="text-xs text-slate-500 hover:text-slate-300"
         >
           Cerrar
@@ -124,7 +125,7 @@ import { comprimirFoto } from "./foto";
           </button>
           <button
             type="button"
-            (click)="paso.set(2)"
+            (click)="avanzarPaso()"
             [disabled]="fotoIds().length === 0 || subiendo()"
             class="w-full rounded-lg bg-slate-100 px-4 py-3 text-sm font-semibold text-slate-900 disabled:opacity-40"
           >
@@ -214,7 +215,7 @@ import { comprimirFoto } from "./foto";
           <div class="flex gap-2">
             <button
               type="button"
-              (click)="paso.set(1)"
+              (click)="volverPaso()"
               [disabled]="guardando()"
               class="flex-1 rounded-lg border border-slate-700 px-4 py-3 text-sm text-slate-300 disabled:opacity-40"
             >
@@ -238,7 +239,7 @@ import { comprimirFoto } from "./foto";
     </section>
   `,
 })
-export class AltaComponent {
+export class AltaComponent implements OnInit {
   private readonly api = inject(StockyApi);
 
   readonly captura = input<CapturaResponse | null>(null);
@@ -264,6 +265,13 @@ export class AltaComponent {
 
   protected readonly esVariante = computed(() => this.productoId() !== null);
 
+  /** Fila de `autoguardados` del formulario en curso; no es un borrador de catálogo. */
+  private autoguardadoId: string | null = null;
+
+  ngOnInit(): void {
+    void this.restaurar();
+  }
+
   protected valor(evento: Event): string {
     return (evento.target as HTMLInputElement).value;
   }
@@ -286,6 +294,7 @@ export class AltaComponent {
       const comprimida = await comprimirFoto(archivo);
       const subida = await this.api.subirFoto(comprimida);
       this.fotoIds.update((fotos) => [...fotos, subida.foto_id]);
+      void this.persistir();
     } catch (error) {
       this.error.set(mensajeDeError(error));
     } finally {
@@ -317,11 +326,81 @@ export class AltaComponent {
         sku,
       });
       this.resultado.set(resultado);
+      if (this.autoguardadoId) {
+        void this.api
+          .actualizarAutoguardado(this.autoguardadoId, { estado: "aplicado" })
+          .catch(() => undefined);
+        this.autoguardadoId = null;
+      }
       this.guardado.emit(resultado);
     } catch (error) {
       this.error.set(mensajeDeError(error));
     } finally {
       this.guardando.set(false);
+    }
+  }
+
+  protected avanzarPaso(): void {
+    this.paso.set(2);
+    void this.persistir();
+  }
+
+  protected volverPaso(): void {
+    this.paso.set(1);
+  }
+
+  /** Cerrar sin guardar conserva el formulario como autoguardado. */
+  protected cerrarFormulario(): void {
+    if (!this.resultado()) void this.persistir();
+    this.cerrar.emit();
+  }
+
+  private payloadActual(): Record<string, unknown> {
+    return {
+      nombre: this.nombre(),
+      codigo: this.codigo(),
+      precio: this.precio(),
+      costo: this.costo(),
+      color_hex: this.colorHex(),
+      ubicacion: this.ubicacion(),
+      paso: this.paso(),
+    };
+  }
+
+  private async persistir(): Promise<void> {
+    try {
+      if (this.autoguardadoId) {
+        await this.api.actualizarAutoguardado(this.autoguardadoId, {
+          payload: this.payloadActual(),
+          foto_ids: this.fotoIds(),
+        });
+        return;
+      }
+      const creado = await this.api.crearAutoguardado(this.payloadActual(), this.fotoIds());
+      this.autoguardadoId = creado.autoguardado.id;
+    } catch {
+      // El autoguardado no bloquea el alta: si falla, el formulario sigue vivo.
+    }
+  }
+
+  private async restaurar(): Promise<void> {
+    if (this.productoId() || this.fotoIds().length > 0) return;
+    try {
+      const lista = await this.api.autoguardados();
+      const abierto = lista.autoguardados.find((item) => item.estado === "abierto");
+      if (!abierto) return;
+      this.autoguardadoId = abierto.id;
+      const payload = abierto.payload;
+      if (typeof payload.nombre === "string") this.nombre.set(payload.nombre);
+      if (typeof payload.codigo === "string") this.codigo.set(payload.codigo);
+      if (typeof payload.precio === "number") this.precio.set(payload.precio);
+      if (typeof payload.costo === "number") this.costo.set(payload.costo);
+      if (typeof payload.color_hex === "string") this.colorHex.set(payload.color_hex);
+      if (typeof payload.ubicacion === "string") this.ubicacion.set(payload.ubicacion);
+      if (abierto.foto_ids.length > 0) this.fotoIds.set(abierto.foto_ids);
+      if (payload.paso === 2 && abierto.foto_ids.length > 0) this.paso.set(2);
+    } catch {
+      // Sin red o sin sesión el formulario arranca vacío.
     }
   }
 }
