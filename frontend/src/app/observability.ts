@@ -59,9 +59,14 @@ function parseDsn(dsn: string): { url: string; publicKey: string } | null {
     const projectId = segments.at(-1) ?? "";
     if (!parsed.username || !projectId) return null;
     const prefix = segments.slice(0, -1).join("/");
+    // La autenticacion viaja en la query, no en `x-sentry-auth`: asi el navegador
+    // evita el preflight CORS y el envio es un simple POST de texto.
+    const query =
+      `?sentry_version=7&sentry_key=${encodeURIComponent(parsed.username)}` +
+      "&sentry_client=stocky-web/1.0.0";
     return {
       publicKey: parsed.username,
-      url: `${parsed.protocol}//${parsed.host}/${prefix ? `${prefix}/` : ""}api/${projectId}/envelope/`,
+      url: `${parsed.protocol}//${parsed.host}/${prefix ? `${prefix}/` : ""}api/${projectId}/envelope/${query}`,
     };
   } catch {
     return null;
@@ -124,10 +129,7 @@ export function crearSentryWeb(config?: Partial<SentryWebConfig>): SentryWebRepo
       ].join("\n");
       void fetch(parsed.url, {
         method: "POST",
-        headers: {
-          "content-type": "application/x-sentry-envelope",
-          "x-sentry-auth": `Sentry sentry_version=7, sentry_key=${parsed.publicKey}, sentry_client=stocky-web/1.0.0`,
-        },
+        headers: { "content-type": "text/plain;charset=UTF-8" },
         body,
       }).catch(() => undefined);
       return eventId;
