@@ -21,7 +21,8 @@ existe en el repositorio** para no deducirlo de nuevo.
 | **F5** | **Completa (local, `fake`)** | Libro de stock derivado (`POST /movimientos` idempotente y sin negativos), consulta paginada de SKU, ficha con stock/movimientos/historial, edición ligera con `sku_ediciones`/`producto_ediciones`, `archivar`/`reactivar`/`merge`, y pantallas de ficha y movimiento |
 | **F6** | **Completa (local y `dev`)** | Cola IndexedDB con captura, movimiento y foto de Bandeja; política pura en `shared`; backoff y reconciliación; Bandeja con tope `LOTE_MAX_ITEMS`, selección múltiple y descarte explícito; Service Worker del shell cacheado; e2e de Playwright en verde en local y contra `dev` (aceptación 7) |
 | **F6.5** | **Completa (local y `fake`)** | `POST /lotes` 202 idempotente, cola `lotes`/`lote_items` con `SKIP LOCKED` en Pg y espejo en memoria, procesador de capturas y de efectos D13, worker con lease/reintentos, SSE con `pg_notify` y respaldo `GET /lotes/:id`, Bandeja que envía por lote y cola de revisión angular |
-| **F7–F10** | Pendientes | Ver [`plans/02-fases.md`](../plans/02-fases.md) |
+| **F7** | **Completa y verificada en `dev`** | Auditoría con Top-12 por nivel y pendientes de triage, `GET /metrics/latencies` con p50/p95 por ruta, barrido de ciclo de vida, lotes y `tmp/`, purga de huérfanos por prefijo, `POST /maintenance/purge`, `npm run purge -- --informe` y pantalla de auditoría |
+| **F8–F10** | Pendientes | Ver [`plans/02-fases.md`](../plans/02-fases.md) |
 
 ## F0 — Esqueleto y aprovisionamiento
 
@@ -534,6 +535,77 @@ orquesta [`scripts/e2e-dev.mjs`](../scripts/e2e-dev.mjs).
 > Frontera de fase: el worker real con `SKIP LOCKED` y el SSE con `pg_notify`
 > se ejercen en `verify:full`/`dev`; en local la misma máquina de estados corre
 > en memoria. La purga de lotes cerrados sigue en F7.
+
+## F7 — Auditoría, purga y métricas (cerrada en local)
+
+### Lo agregado
+
+- `shared/src/types.ts` y `schemas.ts`: `CapturaAuditoria`,
+  `PendienteTriageApi`, `MetricasLatenciaResponse`, `PurgaReportApi` y
+  `capturasListQuerySchema`/`purgaSchema`. `shared/src/autoguardado.ts` añade
+  `depurarFotoIds`, que descarta un `foto_id` ya barrido al reabrir un
+  formulario guardado.
+- `backend/src/routes/capturas.ts`: `GET /capturas` (elevado) devuelve el
+  **Top-12 con `nivel`**, `foto_id`, `medios_retirados_en` y `latencia_ms`;
+  acepta filtros `decision`, `salida`, `motivo` y `pendientes=1`. El pendiente
+  de triage conserva la decisión original, muestra `antiguedad_dias`,
+  `medios_retirados` y `resuelto` (un feedback posterior), y nunca reescribe
+  `capturas` (I29).
+- `backend/src/repos/{pg.ts,fake.ts}`: `CaptureRecord.medios_retirados_en`,
+  filtros de auditoría y `listPendientes()` enriquecido. En Pg la resolución se
+  calcula con `EXISTS` sobre `captura_feedback`; el espejo en memoria replica la
+  misma regla.
+- `backend/src/metrics/http-latency.ts`: ventana en memoria por ruta
+  normalizada (`METHOD /api/v1/skus/:id`), montada antes de los routers.
+  `GET /metrics/latencies` la publica como `por_ruta` (p50/p95) junto a
+  `por_etapa`; no hay tabla ni servicio extra porque `api` corre en una sola
+  instancia.
+- `backend/src/maintenance/purge.ts`: barrido con modo informe. Orden:
+  `activo` → `agotado` a los 60 días sin stock (`purgar_desde` +30 días) →
+  `purgado` borrando referencias de nivel SKU y solo los objetos que quedan
+  libres; lotes cerrados a `LOTE_RETENCION_DIAS`; `tmp/` con sellado atómico de
+  la captura (`foto_id = NULL` + `medios_retirados_en`), borrado de `fotos` y
+  después del objeto; revisión de huérfanos por prefijo, solo `tmp/`.
+- `backend/src/routes/maintenance.ts` y `backend/src/scripts/purge.ts`:
+  `POST /maintenance/purge` (elevado) y `npm run purge`
+  (`-- --informe` no escribe, `-- --huerfanos` añade la revisión trimestral).
+- `backend/src/storage/{types,fake,live}.ts`: `list(prefix)`. En R2 usa
+  `ListObjectsV2` firmado y paginado; `catalogo/` nunca se lista.
+- `backend/src/scripts/verify-full.ts`: `checkPurga` comprueba el sello de
+  medios, el `CHECK` que impide sellar con foto viva, que el barrido respeta
+  referencias y fotos de ubicación, que la purga conserva la referencia padre y
+  que borrar lotes deja la captura con `lote_item_id = NULL`. `checkStorage`
+  verifica el listado por prefijo.
+- Frontend: `auditoria.component.ts` con PIN de elevación, filtros, detalle de
+  candidatos y lista de pendientes; `api.ts` añade `elevar`, `listarCapturas`,
+  `pendientes`, `metricasLatencia` y `purgar`.
+
+### Reglas que quedan fijas
+
+- Un pendiente de triage no crea producto, SKU ni movimiento, y el pixel
+  retirado no impide revisarlo: la fila conserva decisión, motivo y `scores`.
+- `capturas` se escribe una vez; la resolución de un pendiente es un nuevo
+  `captura_feedback`, no una mutación de la captura.
+- El barrido de `tmp/` sella y borra en la misma transacción; si el `RESTRICT`
+  de una referencia inesperada falla, conserva fila y objeto y lo anota.
+- La purga nunca toca referencias de nivel producto ni objetos compartidos por
+  otra referencia o `ubicacion_fotos`.
+
+### Resultado del gate
+
+- `npm run verify:fast`: **152 pruebas** (7 nuevas en
+  [`maintenance.test.ts`](../backend/src/__tests__/maintenance.test.ts)) y
+  typecheck en los tres workspaces.
+- `ng build` valida las plantillas de `auditoria.component.ts`.
+- `npm run verify:full` en verde contra Neon `dev` el 2026-12-05: **32
+  comprobaciones**, incluidas `retencion sella captura`, `CHECK medios
+  retirados`, `barrido respeta referencias`, `ciclo marca agotado`, `purga
+  conserva referencia padre`, `purga de lotes conserva captura` y `listado por
+  prefijo tmp/`. Todo corre en la transacción revertida.
+- `npm run purge -- --informe` contra `dev` informa cero candidatos sin
+  escribir; el modo `aplicar` queda para la ventana programada.
+- La app descarta `foto_id` barridos con `depurarFotoIds`; el cableado al
+  formulario de autoguardado llega con la ruta de `autoguardados` de F8.
 
 ## Convenciones que las siguientes fases deben respetar
 
