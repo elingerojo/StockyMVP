@@ -171,22 +171,53 @@ trafico y arranca al llegar una peticion. Lo que lo mantiene dormido es no tener
 cron, no tener volumen y no sostener conexiones abiertas (vision no publica SSE).
 
 "Headless" no es un ajuste de Railway: es dejar el servicio **sin dominio
-publico**, y eso es retirar el dominio generado de §4.1. Antes de poner
-`VISION_MODE=live` en produccion hay que validar un punto: un servicio dormido
-despierta con una peticion entrante, y si el unico camino es la red privada
-(`http://stockyvision.railway.internal:8000`) hay que confirmar que esa peticion
-lo despierta. Mientras no se valide, `VISION_MODE=fake` no depende de un
-contenedor frio.
+publico**, y eso es retirar el dominio generado de §4.1.
+
+El punto que quedaba abierto —si una peticion por la red privada
+(`http://stockyvision.railway.internal:8000`) despierta un contenedor dormido—
+quedo validado en `dev` con la sonda de §4.3: la primera corrida no obtuvo
+respuesta y la segunda si, con el mismo servicio que en las metricas marcaba
+`MEMORY_USAGE_GB = 0.0000`. La peticion lo despierta, y por eso el veredicto de
+`vision` se reintenta en vez de darse por perdido al primer intento. Lo que
+sigue pendiente es el cliente real: `HttpVisionClient.analyze()` todavia no tiene
+timeout ni reintento (PE12), y el primer analisis tras el reposo pagara el
+arranque en frio.
 
 - El dominio publico de `@stocky/vision` **no** se puede retirar por IaC: se
   verifico con `iac:plan` que ni `domains: []` ni
   `serviceDomains: { "<dominio>": null }` planean un solo cambio, porque los
-  dominios generados quedan fuera del archivo de autoría. Se retira una sola vez
-  con `railway domain delete stockyvision-production.up.railway.app --service
-  @stocky/vision --yes`. Mientras exista, el servicio se protege solo: al ver
-  `RAILWAY_PUBLIC_DOMAIN` responde `403 ACCESO_PUBLICO_NO_PERMITIDO` en
-  `/internal/embed` y nunca pasa a `ready`, que es la guarda de
-  `00-referencia.md` §3 y la unica parte que vive en el repo.
+  dominios generados quedan fuera del archivo de autoría. Se retira a mano, una
+  sola vez, con `railway domain delete <dominio> --service @stocky/vision -e dev
+  --yes`; hoy `@stocky/vision` en `dev` **no tiene** dominio generado. La guarda
+  sigue en el repo como defensa en profundidad: si algun dia aparece
+  `RAILWAY_PUBLIC_DOMAIN`, el servicio responde `403 ACCESO_PUBLICO_NO_PERMITIDO`
+  en `/internal/embed` y nunca pasa a `ready`, que es la regla de
+  `00-referencia.md` §3.
+
+### 4.3 Comprobar conectividad
+
+`npm run verify:connectivity -- --origin https://stockybackend-dev.up.railway.app`
+(sin `--origin` toma `API_ORIGIN`). Solo lectura: no escribe, no migra y no purga.
+
+| Sonda | Que prueba |
+| --- | --- |
+| `GET /health` | que `api` responde y con que revision |
+| `GET /health/db` | un `SELECT 1` real contra la rama Neon de `dev` |
+| `GET /health/vision` | que el enlace privado llega a `vision` |
+
+`vision` no tiene dominio publico, asi que su unica ruta es `/health/vision` del
+backend, que es quien cruza la red privada. El veredicto se apoya en el campo
+`reachable`, no en el codigo HTTP: `vision` responde 503 en `/ready` mientras no
+haya pesos cargados y eso se informa como `not_ready`, no como fallo de enlace.
+Se reintenta hasta tres veces, con 20 s por intento, porque el contenedor duerme y
+tarda en despertar; en la primera corrida contra `dev` hizo falta el segundo
+intento. Salida esperada en F0:
+
+```
+OK   api                200 revision=<sha>
+OK   db (Neon)          200 estado=ok
+OK   vision (privada)   enlace=ok estado=not_ready (esperado hasta F3: sin pesos)
+```
 
 ## 5. Cloudflare Worker
 
