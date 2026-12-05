@@ -10,7 +10,7 @@
     "worker": "tsx src/worker.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "build": "tsc --noEmit -p tsconfig.json"
+    "build": "tsc --noEmit -p tsconfig.json && node scripts/make-dist.mjs"
   },
   "dependencies": {
     "@stocky/shared": "*",

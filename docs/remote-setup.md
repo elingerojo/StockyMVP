@@ -95,10 +95,17 @@ Notas:
   `NODE_ENV=production`, que omite `devDependencies`, y ambos se usan en runtime.
 - `npm run build` usa `--workspaces --if-present`; cada workspace declara su
   propio `build` con `tsc --noEmit`.
+- El `build` del backend ademas genera `backend/dist/index.js` y
+  `backend/dist/worker.js` (`scripts/make-dist.mjs`): lanzadores de 3 lineas que
+  registran el loader de `tsx` e importan el `.ts` real. Asi el comando de
+  arranque `node backend/dist/index.js` que Railway/Railpack detecta (o que este
+  fijado en el servicio) funciona sin compilar a JS. `dist/` esta git-ignored: se
+  produce en cada build.
+- El Start Command configurado en el dashboard del servicio **tiene prioridad**
+  sobre `railway.json`; ambos caminos funcionan (`node backend/dist/index.js` o
+  `npm start`). Para el worker: `node backend/dist/worker.js` o `npm run worker`.
 - Si se despliega desde otra rama/repo, estos archivos deben estar en ese
   commit; si no, Railway vuelve a la deteccion automatica.
-- En el dashboard, si no se usa config-as-code, fijar a mano:
-  build `npm run build` y start `npm start` (api) / `npm run worker` (worker).
 
 ## 5. Cloudflare Worker
 
