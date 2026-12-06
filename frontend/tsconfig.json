@@ -11,7 +11,10 @@
     "useDefineForClassFields": false,
     "experimentalDecorators": true,
     "resolveJsonModule": true,
-    "noEmit": true
+    "noEmit": true,
+    "paths": {
+      "@stocky/shared": ["../shared/src/index.ts"]
+    }
   },
   "angularCompilerOptions": {
     "strictTemplates": true
