@@ -97,6 +97,13 @@ export const SURFACE_RULES: readonly SurfaceRule[] = [
     access: 'elevated',
   },
   { group: 'catalogo-modelo', method: 'GET', pattern: '/api/v1/productos/:id', access: 'session' },
+  // Puerta de borradores: mismo contrato que el alta, sin promover nunca.
+  {
+    group: 'catalogo-modelo',
+    method: 'POST',
+    pattern: '/api/v1/productos/borrador',
+    access: 'session',
+  },
   { group: 'catalogo-modelo', method: 'POST', pattern: '/api/v1/productos', access: 'session' },
   { group: 'catalogo-modelo', method: 'GET', pattern: '/api/v1/productos', access: 'elevated' },
   {

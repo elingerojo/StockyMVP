@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import type { Express } from 'express';
 import { buildTestApp, elevate, enrol } from './helpers';
@@ -38,6 +38,10 @@ function altaBody(fotoIds: string[], suffix: string) {
 
 function createProducto(app: Express, cookie: string, body: object) {
   return request(app).post('/api/v1/productos').set('Cookie', cookie).send(body);
+}
+
+function crearBorrador(app: Express, cookie: string, body: object) {
+  return request(app).post('/api/v1/productos/borrador').set('Cookie', cookie).send(body);
 }
 
 describe('POST /productos: alta completa, borrador y promoción (F4)', () => {
@@ -263,5 +267,72 @@ describe('POST /productos: alta completa, borrador y promoción (F4)', () => {
         lab.every((value, index) => Math.abs(value - (detail?.color_lab?.[index] ?? 0)) < 1e-9),
     );
     expect(matches).toBe(true);
+  });
+});
+
+describe('POST /productos/borrador: puerta de borradores (alta directa)', () => {
+  it('saves a data-only alta as BORRADOR without touching the vision client', async () => {
+    const { app, deps, store, catalog } = buildTestApp();
+    const cookie = await enrol(app, store);
+    const analyze = vi.spyOn(deps.vision, 'analyze');
+
+    const response = await crearBorrador(app, cookie, {
+      nombre: 'Pieza sin foto',
+      categoria_nombre: 'Cajas',
+      foto_ids: [],
+      sku: { atributos: {} },
+    });
+
+    expect(response.status).toBe(201);
+    expect(response.body.estado_catalogo).toBe('BORRADOR');
+    expect(response.body.producto_estado).toBe('BORRADOR');
+    expect(response.body.faltantes).toEqual(
+      expect.arrayContaining(['fotos', 'codigo', 'precio', 'color_hex']),
+    );
+    expect(analyze).not.toHaveBeenCalled();
+    expect(catalog.referenceCount(response.body.sku_id as string)).toBe(0);
+  });
+
+  it('keeps a complete alta in BORRADOR while the active gate promotes the same shape', async () => {
+    const { app, store } = buildTestApp();
+    const cookie = await enrol(app, store);
+
+    const borrador = await crearBorrador(
+      app,
+      cookie,
+      altaBody(
+        [
+          await subir(app, cookie, Buffer.from('puerta-b-1')),
+          await subir(app, cookie, Buffer.from('puerta-b-2')),
+        ],
+        'PB',
+      ),
+    );
+    expect(borrador.status).toBe(201);
+    expect(borrador.body.faltantes).toEqual([]);
+    expect(borrador.body.estado_catalogo).toBe('BORRADOR');
+    expect(borrador.body.producto_estado).toBe('BORRADOR');
+
+    const activa = await createProducto(
+      app,
+      cookie,
+      altaBody(
+        [
+          await subir(app, cookie, Buffer.from('puerta-a-1')),
+          await subir(app, cookie, Buffer.from('puerta-a-2')),
+        ],
+        'PA',
+      ),
+    );
+    expect(activa.status).toBe(201);
+    expect(activa.body.faltantes).toEqual([]);
+    expect(activa.body.estado_catalogo).toBe('ACTIVO');
+
+    // El borrador completo se publica después por la vía normal.
+    const promoted = await request(app)
+      .post(`/api/v1/skus/${borrador.body.sku_id}/promover`)
+      .set('Cookie', cookie);
+    expect(promoted.status).toBe(200);
+    expect(promoted.body.estado_catalogo).toBe('ACTIVO');
   });
 });

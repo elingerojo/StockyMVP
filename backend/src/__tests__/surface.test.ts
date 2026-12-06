@@ -53,6 +53,16 @@ describe('API surface allowlist', () => {
     expect(matchSurface(compiled, 'GET', '/api/v1/lotes/abc/items/extra')).toBeNull();
   });
 
+  it('declares the draft alta gate as a session route', () => {
+    const compiled = compileSurface(SURFACE_RULES);
+    expect(matchSurface(compiled, 'POST', '/api/v1/productos/borrador')?.access).toBe('session');
+    expect(matchSurface(compiled, 'POST', '/api/v1/productos/borrador/extra')).toBeNull();
+    // Un GET cae en el patrón declarado `/productos/:id`, no en una puerta nueva.
+    expect(matchSurface(compiled, 'GET', '/api/v1/productos/borrador')?.pattern).toBe(
+      '/api/v1/productos/:id',
+    );
+  });
+
   it('drops GET /files/:token when R2_MODE=live', () => {
     expect(buildSurface({ r2Mode: 'fake' }).some((rule) => rule.pattern === '/files/:token')).toBe(
       true,

@@ -1,8 +1,13 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from "@angular/core";
-import { categoriaSugerida, type CapturaResponse, type CatalogWriteResult } from "@stocky/shared";
+import { categoriaSugerida, type CapturaResponse } from "@stocky/shared";
 import { StockyApi, esFalloDeRed, mensajeDeError, type SesionActual } from "./api";
 import { AdminComponent } from "./admin.component";
-import { AltaComponent } from "./alta.component";
+import {
+  AltaComponent,
+  etiquetaDeFaltante,
+  type AltaGuardadaEvento,
+  type ModoAlta,
+} from "./alta.component";
 import { AuditoriaComponent } from "./auditoria.component";
 import { AvisoPrivacidadComponent } from "./aviso-privacidad.component";
 import { BorradoresComponent } from "./borradores.component";
@@ -144,6 +149,7 @@ type ApiEstado = "sin-probar" | "ok" | "error";
           [captura]="respuesta()"
           [productoId]="altaProductoId()"
           [categoriaSugerida]="categoriaDeAlta()"
+          [modo]="altaModo()"
           (cerrar)="cerrarAlta()"
           (guardado)="altaGuardada($event)"
         />
@@ -270,9 +276,14 @@ type ApiEstado = "sin-probar" | "ok" | "error";
             />
           } @else {
             <div
-              class="flex h-56 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-700 bg-slate-900/40 px-6 text-center"
+              class="flex h-56 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-slate-700 bg-gradient-to-b from-slate-900/60 to-slate-900/20 px-6 text-center"
             >
-              <p class="text-sm text-slate-400">Fotografía una pieza sobre fondo despejado.</p>
+              <span
+                class="flex size-12 items-center justify-center rounded-full bg-slate-800/80 text-2xl text-slate-500"
+                aria-hidden="true"
+                >◉</span
+              >
+              <p class="text-sm text-slate-300">Fotografía una pieza sobre fondo despejado.</p>
               <p class="text-xs text-slate-600">Una captura, una imagen.</p>
             </div>
           }
@@ -324,6 +335,20 @@ type ApiEstado = "sin-probar" | "ok" | "error";
           >
             {{ ocupado() ? "Identificando..." : "Identificar pieza" }}
           </button>
+          <button
+            type="button"
+            data-testid="alta-directa"
+            (click)="abrirAltaDirecta()"
+            class="flex w-full items-center justify-between gap-3 rounded-xl border border-emerald-700/60 bg-emerald-950/30 px-4 py-3 text-left transition hover:border-emerald-500/70 hover:bg-emerald-950/50"
+          >
+            <span class="flex flex-col gap-0.5">
+              <span class="text-sm font-medium text-emerald-100">Dar de alta sin identificar</span>
+              <span class="text-[11px] text-emerald-300/70">
+                Captura datos y fotos de una pieza nueva sin usar la identificación.
+              </span>
+            </span>
+            <span class="shrink-0 text-lg text-emerald-300/80" aria-hidden="true">→</span>
+          </button>
           <p class="text-xs leading-relaxed text-slate-500">
             Sin red, la captura y el movimiento quedan en la cola local y se reintentan solos al
             volver la conexión. Con la Bandeja puedes fotografiar varias piezas sin esperar la
@@ -356,6 +381,34 @@ type ApiEstado = "sin-probar" | "ok" | "error";
         </section>
       }
 
+      @if (toast(); as aviso) {
+        <div class="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex justify-center px-5">
+          <div
+            role="status"
+            class="pointer-events-auto flex w-full max-w-md items-start gap-3 rounded-2xl border border-emerald-700/60 bg-emerald-950/95 p-3 text-sm text-emerald-100 shadow-2xl ring-1 ring-emerald-500/10"
+          >
+            <span
+              class="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-xs font-semibold text-emerald-300"
+              aria-hidden="true"
+              >✓</span
+            >
+            <div class="flex min-w-0 flex-col gap-0.5">
+              <span class="text-[11px] font-medium uppercase tracking-wider text-emerald-300">
+                {{ aviso.titulo }}
+              </span>
+              <span class="leading-relaxed">{{ aviso.detalle }}</span>
+            </div>
+            <button
+              type="button"
+              (click)="toast.set(null)"
+              class="ml-auto shrink-0 text-xs text-emerald-400 transition hover:text-emerald-200"
+              aria-label="Cerrar aviso"
+            >
+              Cerrar
+            </button>
+          </div>
+        </div>
+      }
       @if (avisoPrivacidadAbierto()) {
         <app-aviso-privacidad (cerrar)="avisoPrivacidadAbierto.set(false)" />
       }
@@ -402,8 +455,11 @@ export class AppComponent {
     typeof window !== "undefined" && window.location.pathname.startsWith("/admin"),
   );
   protected readonly altaProductoId = signal<string | null>(null);
+  protected readonly altaModo = signal<ModoAlta>("captura");
+  protected readonly toast = signal<{ titulo: string; detalle: string } | null>(null);
   protected readonly fichaSku = signal<string | null>(null);
   private altaGuardadaPendiente = false;
+  private toastTimer: ReturnType<typeof setTimeout> | null = null;
 
   /** Idempotencia del `POST /capturas`: se fija al elegir la foto. */
   private clientCapturaId: string | null = null;
@@ -573,19 +629,54 @@ export class AppComponent {
 
   protected abrirAlta(evento: { productoId: string | null }): void {
     this.altaProductoId.set(evento.productoId);
+    this.altaModo.set("captura");
     this.altaGuardadaPendiente = false;
     this.altaAbierta.set(true);
   }
 
-  protected altaGuardada(_resultado: CatalogWriteResult): void {
+  /** Alta sin identificación: no hay captura ni candidatos de por medio. */
+  protected abrirAltaDirecta(): void {
+    this.altaProductoId.set(null);
+    this.altaModo.set("directa");
+    this.altaGuardadaPendiente = false;
+    this.mensaje.set(null);
+    this.aviso.set(null);
+    this.altaAbierta.set(true);
+  }
+
+  protected altaGuardada(evento: AltaGuardadaEvento): void {
+    // El alta directa se queda en su pantalla y cicla; solo confirmamos con toast.
+    if (this.altaModo() === "directa") {
+      this.mostrarToastDeAlta(evento);
+      return;
+    }
     this.altaGuardadaPendiente = true;
   }
 
+  private mostrarToastDeAlta(evento: AltaGuardadaEvento): void {
+    const { resultado, nombre } = evento;
+    const activa = resultado.estado_catalogo === "ACTIVO";
+    const titulo = activa ? "Guardado en Neon · alta activa" : "Guardado en Neon · borrador";
+    const detalle = activa
+      ? `«${nombre}» quedó activa con stock 0.`
+      : resultado.faltantes.length > 0
+        ? `«${nombre}» quedó en Borradores · faltan: ${resultado.faltantes
+            .map(etiquetaDeFaltante)
+            .join(", ")}.`
+        : `«${nombre}» quedó en Borradores, completa y lista para promover.`;
+    this.toast.set({ titulo, detalle });
+    if (this.toastTimer) clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => this.toast.set(null), 5000);
+  }
+
   protected cerrarAlta(): void {
+    const eraDirecta = this.altaModo() === "directa";
     this.altaAbierta.set(false);
     this.altaProductoId.set(null);
-    if (this.altaGuardadaPendiente) {
-      this.altaGuardadaPendiente = false;
+    this.altaModo.set("captura");
+    const guardada = this.altaGuardadaPendiente;
+    this.altaGuardadaPendiente = false;
+    if (guardada && !eraDirecta) {
       this.nueva();
       this.aviso.set("Alta guardada. Puedes capturar la siguiente pieza.");
     }

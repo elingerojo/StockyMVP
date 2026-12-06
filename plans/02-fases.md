@@ -146,7 +146,9 @@ Entregables:
 - La misma transacción recalcula `skus.color_lab` como el medoid de las referencias activas del SKU, al crear o desactivar una referencia; es el único camino que escribe ese vector.
 - Alta con categoría y ubicación existentes o nuevas, ambas con la sesión de dispositivo; la categoría default `por-definir` sigue disponible. La unidad no se crea desde el alta: su catálogo es elevado.
 - Alta rápida desde bodega: `producto` y `sku` en `BORRADOR` con una foto, sin precio ni código. Es el caso normal de un alta incompleta, no una excepción.
+- Puerta de borradores `POST /productos/borrador`: mismo contrato que el alta con la promoción desactivada, para guardar una pieza completa sin publicarla.
 - Pantalla de alta que crece en pasos: dos fotos, ubicaciones, precio y costo de referencia, mostrando `faltantes` como pendientes y permitiendo guardar incompleta.
+- Alta directa sin identificación: pantalla de una sola columna con fotos opcionales en dos casilleros, categoría libre y dos botones independientes (alta activa solo con la forma completa, borradores con cualquier dato), que se limpia en el lugar y confirma con un toast.
 
 Aceptación:
 

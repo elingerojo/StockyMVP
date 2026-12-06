@@ -131,7 +131,7 @@ Matriz de acceso, una fila por grupo de §9 (administración incluye operador):
 | Capturas: `POST /capturas`, `POST /capturas/:id/drilldown`, `POST /capturas/:id/feedback` | no | sí | sí |
 | Capturas: `GET /capturas` | no | no | sí |
 | Fotos: `POST /fotos`; `GET /files/:token` solo con `R2_MODE=fake` | no | sí | sí |
-| Catálogo modelo: `GET /productos/:id`, `POST /productos`, `POST /productos/:id/skus` | no | sí | sí |
+| Catálogo modelo: `GET /productos/:id`, `POST /productos`, `POST /productos/borrador`, `POST /productos/:id/skus` | no | sí | sí |
 | Catálogo modelo: `GET /productos`, `PATCH /productos/:id`, `POST /productos/:id/merge`, `POST /productos/:id/archivar`, `POST /productos/:id/reactivar` | no | no | sí |
 | Catálogo variante: `GET /skus`, `GET /skus/:id`, `POST /skus`, `POST /skus/:id/promover`, `POST /skus/:id/archivar` | no | sí | sí |
 | Catálogo variante: `PATCH /skus/:id` | no | no | sí |
@@ -379,7 +379,7 @@ Todo bajo `/api/v1`, salvo salud y `GET /files/:token`. Esa ruta existe solo en 
 | Sesión | `POST /auth/enrolar` con token de invitación, `POST /auth/elevar`, `POST /auth/salir`, `GET /auth/sesion`; elevadas: `POST /auth/invitaciones`, `GET /auth/dispositivos`, `DELETE /auth/dispositivos/:id` |
 | Capturas | `POST /capturas` multipart, `POST /capturas/:id/drilldown`, `GET /capturas`, `POST /capturas/:id/feedback` |
 | Fotos | `POST /fotos`, `GET /files/:token` solo en `R2_MODE=fake` |
-| Catálogo modelo | `GET /productos`, `GET /productos/:id`, `POST /productos`, `PATCH /productos/:id`, `POST /productos/:id/skus`, `POST /productos/:id/merge`, `POST /productos/:id/archivar`, `POST /productos/:id/reactivar` |
+| Catálogo modelo | `GET /productos`, `GET /productos/:id`, `POST /productos`, `POST /productos/borrador`, `PATCH /productos/:id`, `POST /productos/:id/skus`, `POST /productos/:id/merge`, `POST /productos/:id/archivar`, `POST /productos/:id/reactivar` |
 | Catálogo variante | `GET /skus`, `GET /skus/:id`, `POST /skus`, `PATCH /skus/:id`, `POST /skus/:id/promover`, `POST /skus/:id/archivar` |
 | Stock | `POST /movimientos` |
 | Catálogos | `GET /categorias`, `GET /unidades`, `GET /ubicaciones` y sus altas |
@@ -406,6 +406,8 @@ La petición no lleva `modo` ni ninguna intención del cliente: una captura es s
 Contrato `POST /capturas/:id/feedback`: acepta `correcto`, `incorrecto`, `alta_nueva` y `derivado`. El último deja la captura pendiente de triage y nunca crea identidad.
 
 Contrato `POST /productos` y `POST /skus`: si la pieza queda completa responden `201` con `estado_catalogo = 'ACTIVO'`; si falta algo responden `201` con `estado_catalogo = 'BORRADOR'` y `faltantes` con las claves pendientes (`fotos`, `codigo`, `precio`, `color_hex`, `color_lab`, `unidad`, `categoria`). `color_lab` no se teclea: aparece pendiente mientras ninguna referencia tenga color medido y se llena al crear la primera. `faltantes` vacío es la única condición para promover; promover con `faltantes` no vacío responde `422`.
+
+Contrato `POST /productos/borrador`: recibe exactamente el mismo cuerpo que `POST /productos` y responde `201` con `estado_catalogo = 'BORRADOR'` aunque `faltantes` esté vacío, porque la promoción automática queda desactivada. Es la puerta del alta directa y la única forma de guardar una pieza completa sin publicarla; promoverla después va por `POST /skus/:id/promover`. No aplica a variantes, que siguen naciendo `BORRADOR` cuando les falta algo.
 
 Contrato `POST /lotes`: JSON con `tipo` (`capturas` | `efectos`), `client_lote_id`, `confirmado_en` obligatorio para `efectos`, `lote_origen_id` opcional e `items[]` con `client_item_id` y payload ya subido (`foto_id` para capturas; `captura_id` + verbo + cantidad o `producto_id` + `foto_id` para efectos). Responde `202` con `lote_id`, `estado` y `total`. No recibe binarios. La operación viaja en `payload.operacion` (`movimiento`, `alta_rapida`, `promover`, `archivar`, `feedback`). Un ítem que no cuadra falla con `409` y el lote queda `PARCIAL`.
 

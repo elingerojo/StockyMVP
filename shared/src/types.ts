@@ -493,6 +493,20 @@ export interface InvitacionResponse {
   invitacion: InvitacionApi;
 }
 
+/** Categoría operativa tal como la devuelve `GET /categorias` (F4). */
+export interface CategoriaApi {
+  id: string;
+  parent_id: string | null;
+  nombre: string;
+  slug: string;
+  es_default: boolean;
+  activo: boolean;
+}
+
+export interface CategoriasResponse {
+  categorias: CategoriaApi[];
+}
+
 /** Resultado del barrido de mantenimiento (`POST /maintenance/purge`). */
 export interface PurgaReportApi {
   modo: 'informe' | 'aplicar';

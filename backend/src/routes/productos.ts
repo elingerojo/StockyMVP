@@ -64,7 +64,7 @@ async function resolveUnidad(deps: AppDeps, unidadId: string | undefined): Promi
   return (await deps.catalogRepo.defaultUnidad()).id;
 }
 
-/** `POST /productos` y `POST /productos/:id/skus` (F4). */
+/** `POST /productos`, `POST /productos/borrador` y `POST /productos/:id/skus` (F4). */
 export function productosRouter(deps: AppDeps): Router {
   const router = Router();
   // P1: cada alta o variante confirmada suma a la actividad (no bloquea).
@@ -72,8 +72,16 @@ export function productosRouter(deps: AppDeps): Router {
     void deps.experience.registrarActividad({ altas: 1 }).catch(() => undefined);
   };
 
-  router.post('/productos', requireSession, async (req, res) => {
-    const body: ProductoCreateInput = productoCreateSchema.parse(req.body ?? {});
+  /**
+   * Cuerpo compartido por las dos entradas del alta. `promoverSiCompleto` es la
+   * única diferencia: la puerta del alta promueve cuando el resultado queda
+   * completo, la puerta del borrador nunca promueve aunque todo esté presente.
+   */
+  const crearAlta = async (
+    body: ProductoCreateInput,
+    requestId: string,
+    promoverSiCompleto: boolean,
+  ): Promise<Awaited<ReturnType<typeof deps.catalogRepo.createProducto>>> => {
     const categoriaId = await resolveCategoria(deps, body.categoria_id, body.categoria_nombre);
     const unidadId = await resolveUnidad(deps, body.sku.unidad_id);
     const ubicacionIds = await resolveUbicaciones(
@@ -82,13 +90,13 @@ export function productosRouter(deps: AppDeps): Router {
       body.ubicacion_nombres,
     );
 
-    const prepared = await prepareAnalyses(deps, body.foto_ids, req.request_id);
+    const prepared = await prepareAnalyses(deps, body.foto_ids, requestId);
     try {
       const result = await deps.catalogRepo.createProducto({
         nombre: body.nombre,
         descripcion: body.descripcion ?? null,
         categoriaId,
-        promoverSiCompleto: true,
+        promoverSiCompleto,
         sku: {
           codigo: body.sku.codigo ?? null,
           atributos: body.sku.atributos,
@@ -101,11 +109,26 @@ export function productosRouter(deps: AppDeps): Router {
         analyses: prepared.analyses,
       });
       contarAlta();
-      res.status(201).json(result);
+      return result;
     } catch (error) {
       await discardCopies(deps, prepared.copiedKeys);
       throw error;
     }
+  };
+
+  /**
+   * Puerta de borradores: acepta el mismo contrato y siempre deja el alta en
+   * `BORRADOR`, aunque no falte nada. Es la vía para revisar antes de publicar
+   * y la única forma de que una pieza completa no pase a `ACTIVO` por accidente.
+   */
+  router.post('/productos/borrador', requireSession, async (req, res) => {
+    const body: ProductoCreateInput = productoCreateSchema.parse(req.body ?? {});
+    res.status(201).json(await crearAlta(body, req.request_id, false));
+  });
+
+  router.post('/productos', requireSession, async (req, res) => {
+    const body: ProductoCreateInput = productoCreateSchema.parse(req.body ?? {});
+    res.status(201).json(await crearAlta(body, req.request_id, true));
   });
 
   router.post('/productos/:id/skus', requireSession, async (req, res) => {

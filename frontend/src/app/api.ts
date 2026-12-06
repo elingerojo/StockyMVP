@@ -10,6 +10,8 @@ import type {
   CapturaResponse,
   CapturasListResponse,
   CatalogWriteResult,
+  CategoriaApi,
+  CategoriasResponse,
   DispositivosResponse,
   EnrolarInput,
   ExperienciaApi,
@@ -502,29 +504,62 @@ export class StockyApi {
     await firstValueFrom(this.http.delete(`/api/v1/auth/dispositivos/${id}`));
   }
 
-  /** `POST /productos` y `POST /productos/:id/skus` devuelven `faltantes`. */
+  /** Categorías operativas existentes; la default `por-definir` siempre está. */
+  async categorias(): Promise<CategoriasResponse> {
+    return firstValueFrom(this.http.get<CategoriasResponse>("/api/v1/categorias"));
+  }
+
+  /**
+   * Alta con la promoción automática del servidor: si no falta nada la pieza
+   * queda `ACTIVO`; si falta algo, `BORRADOR` con `faltantes`. Con `productoId`
+   * el envío crea una variante del modelo identificado.
+   */
   async crearAlta(input: AltaInput): Promise<CatalogWriteResult> {
-    const sku = {
-      ...input.sku,
-      foto_ids: input.fotoIds,
-      ubicacion_nombres: input.ubicacionNombres,
-    };
     if (input.productoId) {
       return firstValueFrom(
         this.http.post<CatalogWriteResult>(
           `/api/v1/productos/${input.productoId}/skus`,
-          sku,
+          skuDeAlta(input),
         ),
       );
     }
-    const body = {
-      nombre: input.nombre,
-      ...(input.descripcion ? { descripcion: input.descripcion } : {}),
-      ...(input.categoriaNombre ? { categoria_nombre: input.categoriaNombre } : {}),
-      foto_ids: input.fotoIds,
-      ubicacion_nombres: input.ubicacionNombres,
-      sku,
-    };
-    return firstValueFrom(this.http.post<CatalogWriteResult>("/api/v1/productos", body));
+    return firstValueFrom(
+      this.http.post<CatalogWriteResult>("/api/v1/productos", cuerpoDeAlta(input)),
+    );
   }
+
+  /**
+   * Alta en borradores: mismo contrato, promoción desactivada en el servidor.
+   * Una pieza completa también queda `BORRADOR`, lista para promover después.
+   */
+  async crearAltaBorrador(input: AltaInput): Promise<CatalogWriteResult> {
+    if (input.productoId) {
+      // Una variante no tiene puerta de borrador: nace BORRADOR si falta algo.
+      return this.crearAlta(input);
+    }
+    return firstValueFrom(
+      this.http.post<CatalogWriteResult>("/api/v1/productos/borrador", cuerpoDeAlta(input)),
+    );
+  }
+}
+
+/** Payload de una variante: `POST /productos/:id/skus` recibe el SKU en la raíz. */
+function skuDeAlta(input: AltaInput): Record<string, unknown> {
+  return {
+    ...input.sku,
+    foto_ids: input.fotoIds,
+    ubicacion_nombres: input.ubicacionNombres,
+  };
+}
+
+/** Payload de un alta nueva; el destino lo decide la URL, no el cuerpo. */
+function cuerpoDeAlta(input: AltaInput): Record<string, unknown> {
+  return {
+    nombre: input.nombre,
+    ...(input.descripcion ? { descripcion: input.descripcion } : {}),
+    ...(input.categoriaNombre ? { categoria_nombre: input.categoriaNombre } : {}),
+    foto_ids: input.fotoIds,
+    ubicacion_nombres: input.ubicacionNombres,
+    sku: { ...input.sku, foto_ids: input.fotoIds, ubicacion_nombres: input.ubicacionNombres },
+  };
 }

@@ -7,7 +7,7 @@ a [`plans/00-referencia.md`](../plans/00-referencia.md),
 [`plans/03-operacion.md`](../plans/03-operacion.md): solo registra **qué ya
 existe en el repositorio** para no deducirlo de nuevo.
 
-Última actualización: **2026-12-05**.
+Última actualización: **2026-12-06**.
 
 ## Resumen
 
@@ -17,7 +17,7 @@ existe en el repositorio** para no deducirlo de nuevo.
 | **F1** | **Completa y verificada** | Línea base aplicada dos veces en Neon `dev`; `verify:full` en verde el 2026-12-05; allowlist de superficie; auth completa; contrato compartido consumido por backend y frontend |
 | **F2** | **Completa (local, `fake`)** | Visión `fake` determinista, motor de decisión v4, `POST /capturas`, drilldown, feedback, `GET /capturas`, `POST /fotos` y `GET /files/:token` fake; pantalla de resultado conmutada por `salida` en la PWA y tabla de presentación compartida con su test |
 | **F3** | **Completa y verificada en `dev`** | Visión real `onnx` desplegada (`b560881`, Python 3.12.16), `/ready` y `/health/model-pair` en 200, captura live 201 `ALTA_MANUAL`/`cold_start` con `latencia_ms.vision=7837`, `verify:full` y `verify:connectivity` en verde |
-| **F4** | **Completa (local, `fake`)** | `ObjectStorage` fake/live R2 con estanterías `tmp/` y `catalogo/`, `POST /fotos` con token opaco y EXIF eliminado, alta transaccional con `faltantes`, medoid de `skus.color_lab`, variante y promoción, catálogos operativos, `PATCH /skus/:id` de borrador y pantalla de alta por pasos |
+| **F4** | **Completa (local, `fake`)** | `ObjectStorage` fake/live R2 con estanterías `tmp/` y `catalogo/`, `POST /fotos` con token opaco y EXIF eliminado, alta transaccional con `faltantes`, medoid de `skus.color_lab`, variante y promoción, catálogos operativos, `PATCH /skus/:id` de borrador y pantalla de alta por pasos; más la puerta `POST /productos/borrador` y la pantalla de alta directa con fotos opcionales, dos botones independientes, ciclo en el lugar y toast |
 | **F5** | **Completa (local, `fake`)** | Libro de stock derivado (`POST /movimientos` idempotente y sin negativos), consulta paginada de SKU, ficha con stock/movimientos/historial, edición ligera con `sku_ediciones`/`producto_ediciones`, `archivar`/`reactivar`/`merge`, y pantallas de ficha y movimiento |
 | **F6** | **Completa (local y `dev`)** | Cola IndexedDB con captura, movimiento y foto de Bandeja; política pura en `shared`; backoff y reconciliación; Bandeja con tope `LOTE_MAX_ITEMS`, selección múltiple y descarte explícito; Service Worker del shell cacheado; e2e de Playwright en verde en local y contra `dev` (aceptación 7) |
 | **F6.5** | **Completa (local y `fake`)** | `POST /lotes` 202 idempotente, cola `lotes`/`lote_items` con `SKIP LOCKED` en Pg y espejo en memoria, procesador de capturas y de efectos D13, worker con lease/reintentos, SSE con `pg_notify` y respaldo `GET /lotes/:id`, Bandeja que envía por lote y cola de revisión angular |
