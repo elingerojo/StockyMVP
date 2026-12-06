@@ -451,9 +451,13 @@ export class AppComponent {
 
     try {
       const sesion = await this.api.sesion();
-      this.sesion.set(sesion);
-      // La galería depende del nivel: se refresca también al volver de /admin.
-      if (sesion) void this.nivelActual.refrescar();
+      // Si el aparato se enroló mientras la sonda iba en camino, su 401 no
+      // debe pisar la sesión recién creada.
+      if (!this.sesion()) {
+        this.sesion.set(sesion);
+        // La galería depende del nivel: se refresca también al volver de /admin.
+        if (sesion) void this.nivelActual.refrescar();
+      }
     } catch (error) {
       this.mensaje.set(mensajeDeError(error));
     } finally {
