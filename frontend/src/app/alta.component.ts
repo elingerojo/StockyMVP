@@ -11,6 +11,7 @@ import {
 import type { CapturaResponse, CatalogWriteResult } from "@stocky/shared";
 import { StockyApi, mensajeDeError, type AltaInput } from "./api";
 import { comprimirFoto } from "./foto";
+import { NivelActual } from "./nivel";
 
 /**
  * Alta que crece en pasos (F4). Paso 1: dos fotos, la segunda opcional. Paso 2:
@@ -107,22 +108,48 @@ import { comprimirFoto } from "./foto";
               </div>
             }
           </div>
+          <!-- Cámara: capture abre la cámara directamente en móvil. -->
           <input
-            #inputFoto
+            #inputCamara
             type="file"
             accept="image/*"
             capture="environment"
             class="hidden"
             (change)="agregarFoto($event)"
           />
-          <button
-            type="button"
-            (click)="inputFoto.click()"
-            [disabled]="subiendo() || fotoIds().length >= 2"
-            class="w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-3 text-sm font-medium disabled:opacity-40"
-          >
-            {{ subiendo() ? "Subiendo..." : fotoIds().length >= 2 ? "Dos fotos listas" : "Añadir foto" }}
-          </button>
+          <!-- Galería: sin capture el móvil ofrece el selector de fotos. -->
+          <input
+            #inputGaleria
+            type="file"
+            accept="image/*"
+            class="hidden"
+            (change)="agregarFoto($event)"
+          />
+          @if (fotoIds().length >= 2) {
+            <p class="text-center text-xs text-slate-500">Dos fotos listas.</p>
+          } @else {
+            <div class="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                (click)="inputCamara.click()"
+                [disabled]="subiendo()"
+                [class.col-span-2]="!nivelActual.puedeGaleria()"
+                class="rounded-lg border border-slate-700 bg-slate-900 px-4 py-3 text-sm font-medium disabled:opacity-40"
+              >
+                {{ subiendo() ? "Subiendo..." : "Tomar foto" }}
+              </button>
+              @if (nivelActual.puedeGaleria()) {
+                <button
+                  type="button"
+                  (click)="inputGaleria.click()"
+                  [disabled]="subiendo()"
+                  class="rounded-lg border border-slate-700 bg-slate-900 px-4 py-3 text-sm font-medium disabled:opacity-40"
+                >
+                  {{ subiendo() ? "Subiendo..." : "Elegir de galería" }}
+                </button>
+              }
+            </div>
+          }
           <button
             type="button"
             (click)="avanzarPaso()"
@@ -241,6 +268,7 @@ import { comprimirFoto } from "./foto";
 })
 export class AltaComponent implements OnInit {
   private readonly api = inject(StockyApi);
+  protected readonly nivelActual = inject(NivelActual);
 
   readonly captura = input<CapturaResponse | null>(null);
   readonly productoId = input<string | null>(null);

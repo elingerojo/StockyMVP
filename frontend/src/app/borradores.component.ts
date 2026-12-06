@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, inject, output, signal } from "@ang
 import { antiguedadTexto, type SkuListItem } from "@stocky/shared";
 import { StockyApi, mensajeDeError } from "./api";
 import { comprimirFoto } from "./foto";
+import { NivelActual } from "./nivel";
 
 /**
  * F8 — borradores de catálogo.
@@ -80,7 +81,7 @@ import { comprimirFoto } from "./foto";
             <label
               class="cursor-pointer rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] text-slate-300"
             >
-              Añadir foto
+              Tomar foto
               <input
                 type="file"
                 accept="image/*"
@@ -89,6 +90,19 @@ import { comprimirFoto } from "./foto";
                 (change)="completar(item, $event)"
               />
             </label>
+            @if (nivelActual.puedeGaleria()) {
+              <label
+                class="cursor-pointer rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] text-slate-300"
+              >
+                De galería
+                <input
+                  type="file"
+                  accept="image/*"
+                  class="hidden"
+                  (change)="completar(item, $event)"
+                />
+              </label>
+            }
             <button
               type="button"
               (click)="archivar(item)"
@@ -107,6 +121,7 @@ import { comprimirFoto } from "./foto";
 })
 export class BorradoresComponent {
   private readonly api = inject(StockyApi);
+  protected readonly nivelActual = inject(NivelActual);
 
   readonly cerrar = output<void>();
 

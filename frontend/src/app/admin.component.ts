@@ -10,6 +10,7 @@ import {
 import { StockyApi, mensajeDeError } from "./api";
 import { AuditoriaComponent } from "./auditoria.component";
 import { BorradoresComponent } from "./borradores.component";
+import { NivelActual } from "./nivel";
 
 type Tab = "nivel" | "catalogo" | "inventario" | "pendientes" | "aparatos";
 
@@ -306,6 +307,7 @@ const NIVELES: NivelExperiencia[] = ["principiante", "intermedio", "avanzado"];
 })
 export class AdminComponent {
   private readonly api = inject(StockyApi);
+  private readonly nivelActual = inject(NivelActual);
 
   readonly cerrar = output<void>();
 
@@ -377,6 +379,8 @@ export class AdminComponent {
     this.experiencia.set(exp);
     this.nivelSeleccionado.set(exp.nivel.persistente);
     this.presetSeleccionado.set(exp.nivel.efectivo);
+    // El shell decide qué botones ofrece (galería desde intermedio).
+    this.nivelActual.fijar(exp.nivel.efectivo);
   }
 
   private async cargarAdmin(): Promise<void> {

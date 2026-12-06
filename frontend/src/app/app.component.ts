@@ -11,6 +11,7 @@ import { ColaComponent } from "./cola.component";
 import { FichaComponent } from "./ficha.component";
 import { comprimirFoto, nuevoClientCapturaId } from "./foto";
 import { cuerpoDeEnrolar, leerTokenDeFragmento } from "./invitacion";
+import { NivelActual } from "./nivel";
 import { ColaOffline } from "./offline/cola-offline.service";
 import { ResultadoComponent } from "./resultado.component";
 import { RevisionComponent, type DecisionRevision } from "./revision.component";
@@ -133,7 +134,7 @@ type ApiEstado = "sin-probar" | "ok" | "error";
           </p>
         </section>
       } @else if (adminAbierto()) {
-        <app-admin (cerrar)="adminAbierto.set(false)" />
+        <app-admin (cerrar)="cerrarAdmin()" />
       } @else if (borradoresAbiertos()) {
         <app-borradores (cerrar)="borradoresAbiertos.set(false)" />
       } @else if (auditoriaAbierta()) {
@@ -201,18 +202,45 @@ type ApiEstado = "sin-probar" | "ok" | "error";
                 data-testid="input-rafaga"
                 (change)="agregarARafaga($event)"
               />
-              <button
-                type="button"
-                (click)="inputRafaga.click()"
-                [disabled]="cola.accionBandeja() === 'enviar_o_descartar' || cola.sincronizando()"
-                class="w-full rounded-lg border border-emerald-700/60 bg-emerald-950/30 px-4 py-2.5 text-sm font-medium text-emerald-200 disabled:opacity-40"
-              >
-                {{
-                  cola.accionBandeja() === "enviar_o_descartar"
-                    ? "Bandeja llena: envía o descarta una foto"
-                    : "Añadir otra foto a la Bandeja (ráfaga)"
-                }}
-              </button>
+              <input
+                #inputRafagaGaleria
+                type="file"
+                accept="image/*"
+                class="hidden"
+                data-testid="input-rafaga-galeria"
+                (change)="agregarARafaga($event)"
+              />
+              @if (cola.accionBandeja() === "enviar_o_descartar") {
+                <button
+                  type="button"
+                  disabled
+                  class="w-full rounded-lg border border-emerald-700/60 bg-emerald-950/30 px-4 py-2.5 text-sm font-medium text-emerald-200 disabled:opacity-40"
+                >
+                  Bandeja llena: envía o descarta una foto
+                </button>
+              } @else {
+                <div class="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    (click)="inputRafaga.click()"
+                    [disabled]="cola.sincronizando()"
+                    [class.col-span-2]="!nivelActual.puedeGaleria()"
+                    class="rounded-lg border border-emerald-700/60 bg-emerald-950/30 px-4 py-2.5 text-sm font-medium text-emerald-200 disabled:opacity-40"
+                  >
+                    Tomar foto
+                  </button>
+                  @if (nivelActual.puedeGaleria()) {
+                    <button
+                      type="button"
+                      (click)="inputRafagaGaleria.click()"
+                      [disabled]="cola.sincronizando()"
+                      class="rounded-lg border border-emerald-700/60 bg-emerald-950/30 px-4 py-2.5 text-sm font-medium text-emerald-200 disabled:opacity-40"
+                    >
+                      Elegir de galería
+                    </button>
+                  }
+                </div>
+              }
             }
           }
 
@@ -258,14 +286,35 @@ type ApiEstado = "sin-probar" | "ok" | "error";
             data-testid="input-captura"
             (change)="seleccionarFoto($event)"
           />
-          <button
-            type="button"
-            (click)="inputFoto.click()"
-            [disabled]="ocupado()"
-            class="w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-3 text-sm font-medium disabled:opacity-50"
-          >
-            {{ preview() ? "Cambiar foto" : "Tomar foto" }}
-          </button>
+          <input
+            #inputGaleria
+            type="file"
+            accept="image/*"
+            class="hidden"
+            data-testid="input-galeria"
+            (change)="seleccionarFoto($event)"
+          />
+          <div class="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              (click)="inputFoto.click()"
+              [disabled]="ocupado()"
+              [class.col-span-2]="!nivelActual.puedeGaleria()"
+              class="rounded-lg border border-slate-700 bg-slate-900 px-4 py-3 text-sm font-medium disabled:opacity-50"
+            >
+              {{ preview() ? "Cambiar foto" : "Tomar foto" }}
+            </button>
+            @if (nivelActual.puedeGaleria()) {
+              <button
+                type="button"
+                (click)="inputGaleria.click()"
+                [disabled]="ocupado()"
+                class="rounded-lg border border-slate-700 bg-slate-900 px-4 py-3 text-sm font-medium disabled:opacity-50"
+              >
+                Elegir de galería
+              </button>
+            }
+          </div>
           <button
             type="button"
             data-testid="identificar"
@@ -323,6 +372,7 @@ type ApiEstado = "sin-probar" | "ok" | "error";
 export class AppComponent {
   private readonly api = inject(StockyApi);
   protected readonly cola = inject(ColaOffline);
+  protected readonly nivelActual = inject(NivelActual);
 
   /** Capturas y movimientos visibles en la cola: pendientes y fallidos. */
   protected readonly pendientesDeCola = computed(() => [
@@ -400,12 +450,21 @@ export class AppComponent {
     }
 
     try {
-      this.sesion.set(await this.api.sesion());
+      const sesion = await this.api.sesion();
+      this.sesion.set(sesion);
+      // La galería depende del nivel: se refresca también al volver de /admin.
+      if (sesion) void this.nivelActual.refrescar();
     } catch (error) {
       this.mensaje.set(mensajeDeError(error));
     } finally {
       this.sesionLista.set(true);
     }
+  }
+
+  /** `/admin` puede cambiar el nivel o el preset; la UI se recalcula al cerrar. */
+  protected cerrarAdmin(): void {
+    this.adminAbierto.set(false);
+    void this.nivelActual.refrescar();
   }
 
   protected cambiarEtiqueta(event: Event): void {
@@ -421,6 +480,7 @@ export class AppComponent {
       const sesion = await this.api.enrolar(cuerpoDeEnrolar(token, this.etiqueta().trim()));
       this.sesion.set(sesion);
       this.invitacion.set(null);
+      void this.nivelActual.refrescar();
       this.aviso.set("Aparato enrolado. Ya puedes identificar piezas.");
     } catch (error) {
       this.mensaje.set(mensajeDeError(error));
